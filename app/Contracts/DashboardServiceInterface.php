@@ -9,5 +9,5 @@ use Patylook\Dto\Dashboard;
 
 interface DashboardServiceInterface
 {
-    public function load(?DateTimeImmutable $periodStart = null): Dashboard;
+    public function load(?DateTimeImmutable $periodStart = null, ?DateTimeImmutable $periodEnd = null): Dashboard;
 }

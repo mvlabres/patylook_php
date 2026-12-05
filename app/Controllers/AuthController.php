@@ -77,18 +77,34 @@ final class AuthController extends Controller
     public function dashboardData(Request $request): Response
     {
         $from = $request->query('from');
+        $to = $request->query('to');
         $periodStart = null;
+        $periodEnd = null;
+
         if ($from !== '') {
             try {
                 $periodStart = new DateTimeImmutable($from);
             } catch (\Exception) {
-                return Response::json(['error' => 'Invalid date format'], 400);
+                return Response::json(['error' => 'Data inicial inválida'], 400);
             }
         }
 
-        $data = $this->dashboard->load($periodStart);
+        if ($to !== '') {
+            try {
+                $periodEnd = new DateTimeImmutable($to);
+            } catch (\Exception) {
+                return Response::json(['error' => 'Data final inválida'], 400);
+            }
+        }
+
+        if ($periodStart !== null && $periodEnd !== null && $periodStart > $periodEnd) {
+            return Response::json(['error' => 'Data inicial não pode ser posterior à data final'], 400);
+        }
+
+        $data = $this->dashboard->load($periodStart, $periodEnd);
         return Response::json([
             'periodStart' => $data->periodStart->format('Y-m-d'),
+            'periodEnd' => $data->periodEnd->format('Y-m-d'),
             'summary' => [
                 'openOrders' => $data->summary->openOrders,
                 'completedOrders' => $data->summary->completedOrders,

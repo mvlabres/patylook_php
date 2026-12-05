@@ -485,12 +485,12 @@ final class FakeOrders implements OrderRepositoryInterface, Snapshottable
         $this->items[$id]->status = $to;
     }
 
-    public function summary(DateTimeImmutable $since): OrderSummary
+    public function summary(DateTimeImmutable $since, DateTimeImmutable $until): OrderSummary
     {
         return new OrderSummary();
     }
 
-    public function recent(int $limit): array
+    public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array
     {
         return [];
     }

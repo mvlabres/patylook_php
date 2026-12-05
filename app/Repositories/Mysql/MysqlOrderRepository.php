@@ -128,9 +128,12 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
         return new ListResult(array_map($this->hydrate(...), $rows), $total);
     }
 
-    public function recent(int $limit): array
+    public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array
     {
-        $rows = $this->db->select(self::SELECT . 'ORDER BY o.id DESC LIMIT ?', [$limit]);
+        $rows = $this->db->select(
+            self::SELECT . 'WHERE o.created_at >= ? AND o.created_at <= ? ORDER BY o.id DESC LIMIT ?',
+            [$since->format('Y-m-d H:i:s'), $until->format('Y-m-d H:i:s'), $limit]
+        );
         return array_map($this->hydrate(...), $rows);
     }
 
@@ -145,13 +148,13 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
         }
     }
 
-    public function summary(DateTimeImmutable $since): OrderSummary
+    public function summary(DateTimeImmutable $since, DateTimeImmutable $until): OrderSummary
     {
         $row = $this->db->selectOne(
             "SELECT COALESCE(SUM(status = 'open'), 0) AS open_orders, COALESCE(SUM(status = 'completed'), 0) AS completed_orders, "
             . "COALESCE(SUM(CASE WHEN status = 'completed' THEN total ELSE 0 END), 0) AS completed_total "
-            . 'FROM orders WHERE created_at >= ?',
-            [$since->format('Y-m-d H:i:s')],
+            . 'FROM orders WHERE created_at >= ? AND created_at <= ?',
+            [$since->format('Y-m-d H:i:s'), $until->format('Y-m-d H:i:s')],
         ) ?? ['open_orders' => 0, 'completed_orders' => 0, 'completed_total' => '0'];
         return new OrderSummary(
             (int) $row['open_orders'],

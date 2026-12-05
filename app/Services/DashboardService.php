@@ -23,19 +23,23 @@ final class DashboardService implements DashboardServiceInterface
     ) {
     }
 
-    /** Summarizes from the given date or the start of the current month if not provided. */
-    public function load(?DateTimeImmutable $periodStart = null): Dashboard
+    /** Summarizes from the given date range or the current month if not provided. */
+    public function load(?DateTimeImmutable $periodStart = null, ?DateTimeImmutable $periodEnd = null): Dashboard
     {
+        $now = $this->clock->now();
         if ($periodStart === null) {
-            $now = $this->clock->now();
             $periodStart = $now->setDate((int) $now->format('Y'), (int) $now->format('n'), 1)->setTime(0, 0);
+        }
+        if ($periodEnd === null) {
+            $periodEnd = $now->setTime(23, 59, 59);
         }
 
         return new Dashboard(
-            $this->orders->summary($periodStart),
+            $this->orders->summary($periodStart, $periodEnd),
             $this->products->countLowStock(self::LOW_STOCK_THRESHOLD),
-            $this->orders->recent(self::RECENT_ORDERS_LIMIT),
+            $this->orders->recent(self::RECENT_ORDERS_LIMIT, $periodStart, $periodEnd),
             $periodStart,
+            $periodEnd,
         );
     }
 }

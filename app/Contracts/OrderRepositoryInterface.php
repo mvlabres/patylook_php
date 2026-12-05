@@ -29,9 +29,9 @@ interface OrderRepositoryInterface
      */
     public function updateStatus(int $id, OrderStatus $from, OrderStatus $to): void;
 
-    /** Aggregates orders created at or after $since. */
-    public function summary(DateTimeImmutable $since): OrderSummary;
+    /** Aggregates orders created between $since and $until (inclusive). */
+    public function summary(DateTimeImmutable $since, DateTimeImmutable $until): OrderSummary;
 
     /** @return list<Order> */
-    public function recent(int $limit): array;
+    public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array;
 }

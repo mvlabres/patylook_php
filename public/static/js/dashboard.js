@@ -1,10 +1,12 @@
 (function () {
   'use strict';
 
-  var input = document.getElementById('period-start');
-  if (!input) return;
+  var inputStart = document.getElementById('period-start');
+  var inputEnd = document.getElementById('period-end');
+  if (!inputStart || !inputEnd) return;
 
   var indicator = document.getElementById('loading-indicator');
+  var errorIndicator = document.getElementById('error-indicator');
   var openOrdersEl = document.getElementById('open-orders');
   var completedOrdersEl = document.getElementById('completed-orders');
   var completedTotalEl = document.getElementById('completed-total');
@@ -33,15 +35,52 @@
     }
   }
 
-  function updateDashboard(date) {
+  function hideError() {
+    errorIndicator.hidden = true;
+    errorIndicator.textContent = '';
+  }
+
+  function showError(msg) {
+    errorIndicator.textContent = msg;
+    errorIndicator.hidden = false;
+  }
+
+  function validateDates() {
+    var from = inputStart.value;
+    var to = inputEnd.value;
+
+    if (!from || !to) {
+      showError('Preencha ambas as datas');
+      return false;
+    }
+
+    if (from > to) {
+      showError('Data inicial não pode ser posterior à data final');
+      return false;
+    }
+
+    return true;
+  }
+
+  function updateDashboard() {
+    if (!validateDates()) {
+      indicator.hidden = true;
+      return;
+    }
+
+    hideError();
     indicator.hidden = false;
 
-    fetch('/dashboard/data?from=' + encodeURIComponent(date), {
+    fetch('/dashboard/data?from=' + encodeURIComponent(inputStart.value) + '&to=' + encodeURIComponent(inputEnd.value), {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' }
     })
       .then(function (response) {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok) {
+          return response.json().then(function (data) {
+            throw new Error(data.error || 'Erro ao atualizar dados');
+          });
+        }
         return response.json();
       })
       .then(function (data) {
@@ -58,15 +97,18 @@
 
         renderOrders(data.recentOrders);
 
+        hideError();
         indicator.hidden = true;
       })
       .catch(function (error) {
+        showError(error.message || 'Erro ao atualizar dados');
         console.error('Error updating dashboard:', error);
         indicator.hidden = true;
       });
   }
 
-  input.addEventListener('change', function () {
-    updateDashboard(input.value);
-  });
+  inputStart.addEventListener('change', updateDashboard);
+  inputEnd.addEventListener('change', updateDashboard);
+  inputStart.addEventListener('blur', updateDashboard);
+  inputEnd.addEventListener('blur', updateDashboard);
 })();

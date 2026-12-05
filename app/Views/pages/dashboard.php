@@ -9,9 +9,12 @@ $d = $page->data['dashboard'];
 ?>
 <h1>Painel</h1>
 <div class="dashboard-header">
-  <label for="period-start">Resumo desde</label>
+  <label for="period-start">De</label>
   <input type="date" id="period-start" value="<?= e($d->periodStart->format('Y-m-d')) ?>" class="period-input">
+  <label for="period-end">até</label>
+  <input type="date" id="period-end" value="<?= e($d->periodEnd->format('Y-m-d')) ?>" class="period-input">
   <span id="loading-indicator" class="loading-indicator" hidden>Carregando…</span>
+  <span id="error-indicator" class="error-indicator" hidden></span>
 </div>
 
 <div class="cards" id="dashboard-cards">
