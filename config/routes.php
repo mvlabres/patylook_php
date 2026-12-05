@@ -42,6 +42,7 @@ return static function (Router $router): void {
     $router->group([RequireAuth::class], static function (Router $r): void {
         $r->post('/logout', [AuthController::class, 'logout']);
         $r->get('/', [AuthController::class, 'dashboard']);
+        $r->get('/dashboard/data', [AuthController::class, 'dashboardData']);
 
         $r->get('/products', [ProductController::class, 'index']);
         $r->get('/products/new', [ProductController::class, 'create']);

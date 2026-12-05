@@ -369,3 +369,13 @@ input[type=file]::file-selector-button { margin-right: .75rem; padding: .3rem .8
   .payment-cards { gap: .5rem; padding: .5rem .5rem; }
   .card-logo { height: 35px; }
 }
+
+/* Dashboard period selector */
+.dashboard-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+.dashboard-header label { font-weight: 600; color: var(--text); font-size: 1rem; }
+.period-input { width: 150px; padding: .6rem .75rem; font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 8px; background: #100e0c; cursor: pointer; }
+.period-input:focus { outline: 0; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 106, .2); }
+.loading-indicator { display: inline-flex; align-items: center; gap: .5rem; padding: .4rem .8rem; border-radius: 8px; background: rgba(212, 175, 106, .10); color: var(--gold-light); font-size: .9rem; font-weight: 600; }
+.loading-indicator::before { content: ""; display: inline-block; width: .75rem; height: .75rem; border: 2px solid rgba(212, 175, 106, .3); border-top-color: var(--gold); border-radius: 50%; animation: spin .6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
