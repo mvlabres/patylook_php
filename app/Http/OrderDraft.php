@@ -17,6 +17,7 @@ final readonly class OrderDraft
         public string $notes = '',
         public array $rows = [],
         public string $installments = '',
+        public string $dueDay = '',
     ) {
     }
 }

@@ -6,12 +6,14 @@ namespace Patylook\Models;
 
 use DateTimeImmutable;
 use Patylook\Exceptions\ValidationException;
-use Patylook\Support\Fixed2;
 use Patylook\Support\Str;
 
 final class Order
 {
     private const MAX_NOTES = 2000;
+
+    /** Highest day of the month an installment can fall due on; shorter months fall back to their last day. */
+    public const MAX_DUE_DAY = 31;
 
     /** Most installments a credit order accepts. */
     public const MAX_INSTALLMENTS = 24;
@@ -34,19 +36,56 @@ final class Order
         public ?int $installments = null,
         public ?DateTimeImmutable $createdAt = null,
         public array $items = [],
+        /** Day of the month the installments fall due on; only credit payments have one (null otherwise). */
+        public ?int $dueDay = null,
+        /** @var list<OrderInstallment> */
+        public array $installmentPlan = [],
         public string $userName = '', // read-only projections
         public string $customerName = '',
         public string $paymentTypeName = '',
+        /** Sum of quantity x unit cost of the items, as snapshotted at creation. */
+        public Money $cost = new Money(0),
     ) {
     }
 
-    /** The value of each installment: the final total (after discount and surcharge) split evenly, rounded to the cent. */
+    /** What the order really earns: the final total minus what its products cost. */
+    public function profit(): Money
+    {
+        return $this->total->minus($this->cost);
+    }
+
+    /** The value of each installment but the first: the final total (after discount and surcharge) split evenly, rounded down to the cent. */
     public function installmentValue(): ?Money
     {
         if ($this->installments === null || $this->installments < 1) {
             return null;
         }
-        return new Money(Fixed2::roundDiv($this->total->cents, $this->installments));
+        return new Money(intdiv($this->total->cents, $this->installments));
+    }
+
+    /**
+     * Splits the total into installments, the cents left over going to the first one. The first falls due
+     * on $dueDay of the month after $orderDate and each next one a month later, clamped to the month's last day.
+     * Requires a calculated order with valid installments and due day.
+     */
+    public function planInstallments(DateTimeImmutable $orderDate): void
+    {
+        $this->installmentPlan = [];
+        if ($this->installments === null || $this->dueDay === null) {
+            return;
+        }
+        $base = intdiv($this->total->cents, $this->installments);
+        $leftover = $this->total->cents - $base * $this->installments;
+        $firstOfMonth = $orderDate->setTime(0, 0)->modify('first day of this month');
+        for ($n = 1; $n <= $this->installments; $n++) {
+            $month = $firstOfMonth->modify(sprintf('+%d months', $n));
+            $day = min($this->dueDay, (int) $month->format('t'));
+            $this->installmentPlan[] = new OrderInstallment(
+                installmentNumber: $n,
+                dueDate: $month->setDate((int) $month->format('Y'), (int) $month->format('n'), $day),
+                amount: new Money($n === 1 ? $base + $leftover : $base),
+            );
+        }
     }
 
     public function normalize(): void
@@ -66,8 +105,12 @@ final class Order
         $v = new ValidationException();
         if (!$creditPayment) {
             $this->installments = null;
+            $this->dueDay = null;
         } elseif ($this->installments === null || $this->installments < 1 || $this->installments > self::MAX_INSTALLMENTS) {
             $v->add('installments', sprintf('Informe a quantidade de parcelas (de 1 a %d)', self::MAX_INSTALLMENTS));
+        }
+        if ($creditPayment && ($this->dueDay === null || $this->dueDay < 1 || $this->dueDay > self::MAX_DUE_DAY)) {
+            $v->add('due_day', sprintf('Informe o dia de vencimento (de 1 a %d)', self::MAX_DUE_DAY));
         }
         if ($this->customerId <= 0) {
             $v->add('customer_id', 'Cliente é obrigatório');

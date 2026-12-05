@@ -40,6 +40,25 @@ $view->script('/static/js/order_whatsapp.js');
   <?php if ($o->installments !== null): ?><div><dt>Parcelas</dt><dd><?= e($o->installments) ?>x de <?= e($fmt->moneyOrDash($o->installmentValue())) ?></dd></div><?php endif ?>
 </dl>
 
+<?php if ($o->installmentPlan !== []): ?>
+<h2>Parcelas</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Parcela</th><th>Vencimento</th><th>Status</th><th class="num">Valor</th></tr></thead>
+  <tbody>
+  <?php foreach ($o->installmentPlan as $i): ?>
+    <tr>
+      <td><a href="/installments/<?= e($i->id) ?>"><?= e($i->installmentNumber) ?>/<?= e(count($o->installmentPlan)) ?></a></td>
+      <td><?= e($fmt->date($i->dueDate)) ?></td>
+      <td><?= $view->partial('status_badge', ['status' => $i->status]) ?></td>
+      <td class="num"><?= e($fmt->money($i->amount)) ?></td>
+    </tr>
+  <?php endforeach ?>
+  </tbody>
+</table>
+</div>
+<?php endif ?>
+
 <div class="table-wrap">
 <table>
   <thead><tr><th>Produto</th><th>SKU</th><th class="num">Qtd.</th><th class="num">Preço unit.</th><th class="num">Desconto</th><th class="num">Total</th></tr></thead>

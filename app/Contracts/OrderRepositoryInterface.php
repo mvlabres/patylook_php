@@ -8,12 +8,13 @@ use DateTimeImmutable;
 use Patylook\Dto\ListResult;
 use Patylook\Dto\OrderFilter;
 use Patylook\Dto\OrderSummary;
+use Patylook\Dto\OrderTotals;
 use Patylook\Models\Order;
 use Patylook\Models\OrderStatus;
 
 interface OrderRepositoryInterface
 {
-    /** Inserts the order and its items, setting $order->id. */
+    /** Inserts the order, its items and its installment plan, setting $order->id. */
     public function create(Order $order): void;
 
     /** @throws \Patylook\Exceptions\NotFoundException */
@@ -21,6 +22,9 @@ interface OrderRepositoryInterface
 
     /** @return ListResult<Order> */
     public function list(OrderFilter $filter): ListResult;
+
+    /** Sums total and cost of every order matching the filter's status, search and dates (paging ignored). */
+    public function totals(OrderFilter $filter): OrderTotals;
 
     /**
      * Changes the status only if it is currently $from.

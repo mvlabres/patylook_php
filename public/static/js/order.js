@@ -64,8 +64,24 @@
     var installmentsInput = document.getElementById('f-installments');
     document.getElementById('installments-row').hidden = !credit;
     installmentsInput.disabled = !credit;
+    var dueDayInput = document.getElementById('f-due_day');
+    dueDayInput.disabled = !credit;
+    // Suggests the day of the order (today); the user can change it.
+    if (credit && dueDayInput.value === '' && !dueDayInput.dataset.touched) dueDayInput.value = new Date().getDate();
     var n = parseInt(installmentsInput.value, 10);
-    document.getElementById('t-installment').value = credit && n >= 1 ? formatCents(Math.round(total / n)) : '—';
+    var value = document.getElementById('t-installment');
+    var hint = document.getElementById('t-installment-hint');
+    if (credit && n >= 1) {
+      // Cents left over by the division go to the first installment.
+      var base = Math.floor(total / n);
+      var first = base + (total - base * n);
+      value.value = formatCents(base);
+      hint.textContent = first === base
+        ? 'Só visual: valor final (após desconto e acréscimo) dividido pelas parcelas.'
+        : 'Só visual: a 1ª parcela é de ' + formatCents(first) + ' (leva a sobra da divisão); as demais são de ' + formatCents(base) + '.';
+    } else {
+      value.value = '—';
+    }
   }
 
   document.getElementById('add-row').addEventListener('click', function () {
@@ -84,6 +100,10 @@
       row.querySelector('.item-discount').value = '';
     }
     recalc();
+  });
+
+  document.getElementById('f-due_day').addEventListener('input', function (event) {
+    event.target.dataset.touched = '1';
   });
 
   form.addEventListener('input', recalc);

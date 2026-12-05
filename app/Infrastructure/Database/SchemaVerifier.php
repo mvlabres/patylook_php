@@ -71,6 +71,16 @@ final class SchemaVerifier
         if ($n === 0) {
             throw new SchemaException('a coluna orders.installments não existe; aplique migrations/005_add_order_installment.sql');
         }
+        if (!$this->tableExists('order_installment')) {
+            throw new SchemaException('tabela order_installment não encontrada; aplique migrations/008_create_order_installment_table.sql');
+        }
+        $n = (int) $this->db->scalar(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS '
+            . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_installment' AND COLUMN_NAME = 'status'",
+        );
+        if ($n === 0) {
+            throw new SchemaException('a coluna order_installment.status não existe; aplique migrations/009_add_status_and_pay_date_to_order_installment.sql');
+        }
     }
 
     private function tableExists(string $table): bool

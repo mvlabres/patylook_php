@@ -143,6 +143,8 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--gold
 .search { display: flex; gap: .75rem; margin-bottom: 1.25rem; max-width: 100%; }
 .search input, .search select { width: auto; flex: 1; padding: .75rem 1rem; background: #121010; }
 .search select { flex: 0 0 auto; min-width: 11rem; }
+.search label { align-self: center; color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.search input[type="date"] { flex: 0 0 auto; min-width: 9.5rem; }
 .search .btn { padding-inline: 1.6rem; background: var(--gold-gradient); border-color: #e0bb78; color: var(--on-gold); font-weight: 600; }
 .search .btn:hover { filter: brightness(1.1); }
 
@@ -168,6 +170,9 @@ td.actions > * + * { margin-left: .75rem; }
 .badge { display: inline-block; padding: .1rem .6rem; border-radius: 999px; font-size: .76rem; font-weight: 600; background: rgba(255, 255, 255, .08); color: var(--muted); border: 1px solid transparent; }
 .badge-open { background: rgba(230, 179, 90, .14); color: var(--warn); border-color: rgba(230, 179, 90, .35); }
 .badge-completed { background: var(--success-bg); color: var(--success); border-color: rgba(127, 211, 160, .35); }
+/* Installment statuses: bolder green and red than the order badges so they stand out in the list. */
+.badge-paid { background: rgba(46, 204, 113, .16); color: #2ecc71; border-color: rgba(46, 204, 113, .45); }
+.badge-overdue { background: rgba(255, 69, 58, .16); color: #ff453a; border-color: rgba(255, 69, 58, .5); }
 .badge-canceled { background: var(--error-bg); color: var(--danger); border-color: rgba(239, 125, 115, .4); }
 
 .pagination { display: flex; justify-content: center; align-items: center; gap: 1rem; margin: 1rem 0; color: var(--muted); }

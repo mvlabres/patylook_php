@@ -14,6 +14,8 @@ use Patylook\Contracts\ImageProcessorInterface;
 use Patylook\Contracts\ImageStorageInterface;
 use Patylook\Contracts\LoggerInterface;
 use Patylook\Contracts\LoginThrottleInterface;
+use Patylook\Contracts\OrderInstallmentRepositoryInterface;
+use Patylook\Contracts\OrderInstallmentServiceInterface;
 use Patylook\Contracts\OrderRepositoryInterface;
 use Patylook\Contracts\OrderServiceInterface;
 use Patylook\Contracts\PasswordHasherInterface;
@@ -61,6 +63,7 @@ use Patylook\Middleware\RequireAuth;
 use Patylook\Middleware\SameOrigin;
 use Patylook\Repositories\Mysql\MysqlBrandRepository;
 use Patylook\Repositories\Mysql\MysqlCustomerRepository;
+use Patylook\Repositories\Mysql\MysqlOrderInstallmentRepository;
 use Patylook\Repositories\Mysql\MysqlOrderRepository;
 use Patylook\Repositories\Mysql\MysqlPaymentTypeRepository;
 use Patylook\Repositories\Mysql\MysqlPricebookRepository;
@@ -72,7 +75,9 @@ use Patylook\Services\AuthService;
 use Patylook\Services\BrandService;
 use Patylook\Services\CustomerService;
 use Patylook\Services\DashboardService;
+use Patylook\Services\OrderInstallmentService;
 use Patylook\Services\OrderService;
+use Patylook\Services\OverdueInstallmentSweeper;
 use Patylook\Services\PaymentTypeService;
 use Patylook\Services\PricebookService;
 use Patylook\Services\ProductCategoryService;
@@ -133,6 +138,7 @@ return static function (Container $c, Config $config): void {
     $c->singleton(CustomerRepositoryInterface::class, MysqlCustomerRepository::class);
     $c->singleton(PaymentTypeRepositoryInterface::class, MysqlPaymentTypeRepository::class);
     $c->singleton(OrderRepositoryInterface::class, MysqlOrderRepository::class);
+    $c->singleton(OrderInstallmentRepositoryInterface::class, MysqlOrderInstallmentRepository::class);
     $c->singleton(ProductImageRepositoryInterface::class, MysqlProductImageRepository::class);
 
     // Services
@@ -164,8 +170,10 @@ return static function (Container $c, Config $config): void {
     $c->singleton(CustomerServiceInterface::class, CustomerService::class);
     $c->singleton(PaymentTypeServiceInterface::class, PaymentTypeService::class);
     $c->singleton(OrderServiceInterface::class, OrderService::class);
+    $c->singleton(OrderInstallmentServiceInterface::class, OrderInstallmentService::class);
     $c->singleton(DashboardServiceInterface::class, DashboardService::class);
     $c->singleton(SessionGarbageCollector::class);
+    $c->singleton(OverdueInstallmentSweeper::class);
 
     // Web
     $c->singleton(Formatter::class);
@@ -191,7 +199,7 @@ return static function (Container $c, Config $config): void {
         $c->get(LoggerInterface::class),
         [SameOrigin::class, EnsureReady::class],
         [$c->get(SecurityHeaders::class)],
-        [$c->get(SessionGarbageCollector::class)],
+        [$c->get(SessionGarbageCollector::class), $c->get(OverdueInstallmentSweeper::class)],
         [RequireAuth::class],
     ));
 };

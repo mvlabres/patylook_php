@@ -6,6 +6,7 @@ use Patylook\Controllers\AuthController;
 use Patylook\Controllers\BrandController;
 use Patylook\Controllers\CustomerController;
 use Patylook\Controllers\HealthController;
+use Patylook\Controllers\InstallmentController;
 use Patylook\Controllers\OrderController;
 use Patylook\Controllers\PaymentTypeController;
 use Patylook\Controllers\PricebookController;
@@ -90,6 +91,10 @@ return static function (Router $router): void {
         $r->post('/orders/{id}/status', [OrderController::class, 'changeStatus']);
         $r->get('/orders/{id}/banner.png', [OrderController::class, 'banner']);
         $r->get('/orders/{id}/whatsapp', [OrderController::class, 'share']);
+
+        $r->get('/installments', [InstallmentController::class, 'index']);
+        $r->get('/installments/{id}', [InstallmentController::class, 'show']);
+        $r->post('/installments/{id}', [InstallmentController::class, 'update']);
 
         $r->get('/profile', [AuthController::class, 'profile']);
         $r->post('/profile/password', [AuthController::class, 'changePassword']);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Patylook\Tests;
 
+use Patylook\Contracts\OrderInstallmentServiceInterface;
 use Patylook\Core\Application;
 use Patylook\Core\Config;
 use Patylook\Core\Container;
@@ -27,6 +28,7 @@ final class HttpFlowTest extends TestCase
     private string $database;
     private ?PDO $pdo = null;
     private Application $app;
+    private Container $container;
 
     /** @var array<string, string> cookies of the current "browser" */
     private array $cookies = [];
@@ -69,6 +71,7 @@ final class HttpFlowTest extends TestCase
         $config = Config::load($base);
         $container = new Container();
         (require $base . '/config/container.php')($container, $config);
+        $this->container = $container;
         $this->app = $container->get(Application::class);
         $this->cookies = [];
     }
@@ -321,8 +324,8 @@ final class HttpFlowTest extends TestCase
 
         // Order: totals, snapshots and stock.
         $order = ['customer_id' => '1', 'payment_type_id' => '1', 'discount' => '5,00', 'notes' => 'teste',
-            'product_id' => ['1'], 'quantity' => ['2'], 'item_discount' => ['10,00'], 'installments' => '3'];
-        $r = $this->submit('/orders/new', '/orders', ['quantity' => ['99']] + ['customer_id' => '1', 'payment_type_id' => '1', 'product_id' => ['1'], 'installments' => '3']);
+            'product_id' => ['1'], 'quantity' => ['2'], 'item_discount' => ['10,00'], 'installments' => '3', 'due_day' => '10'];
+        $r = $this->submit('/orders/new', '/orders', ['quantity' => ['99']] + ['customer_id' => '1', 'payment_type_id' => '1', 'product_id' => ['1'], 'installments' => '3', 'due_day' => '10']);
         $this->assertSame(422, $r->status());
         $this->assertContains('Estoque insuficiente para Perfume', $r->body());
 
@@ -342,11 +345,69 @@ final class HttpFlowTest extends TestCase
         $id = (int) basename($this->location($r));
         $this->assertSame('173.50', $this->scalar("SELECT total FROM `$db`.orders WHERE id = $id"), '170,00 + 5% - 5,00 (desconto depois do acréscimo)');
         $this->assertSame(3, (int) $this->scalar("SELECT installments FROM `$db`.orders WHERE id = $id"), 'parcelas gravadas');
-        $this->assertContains('3x de R$ 57,83', $this->get("/orders/$id")->body(), '173,50 / 3, arredondado ao centavo');
+        $this->assertContains('3x de R$ 57,83', $this->get("/orders/$id")->body(), '173,50 / 3, arredondado para baixo');
+        $this->assertSame(3, (int) $this->scalar("SELECT COUNT(*) FROM `$db`.order_installment WHERE order_id = $id"), 'parcelas gravadas na tabela');
+        $this->assertSame('57.84', $this->scalar("SELECT amount FROM `$db`.order_installment WHERE order_id = $id AND installment_number = 1"), 'sobra na 1ª parcela');
+        $this->assertSame(10, (int) $this->scalar("SELECT DAY(due_date) FROM `$db`.order_installment WHERE order_id = $id AND installment_number = 2"));
+
+        // Installment screens: listed by due date, filtered, and the status handled by the user or the routine.
+        [$first, $second, $third] = array_map('intval', $this->pdo?->query("SELECT id FROM `$db`.order_installment WHERE order_id = $id ORDER BY installment_number")?->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        $this->assertSame('open', $this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $first"), 'parcela nasce aberta');
+        $this->assertSame(null, $this->scalar("SELECT pay_date FROM `$db`.order_installment WHERE id = $first"));
+        $this->pdo?->exec("UPDATE `$db`.order_installment SET due_date = '2000-01-01' WHERE id = $first");
+        $this->pdo?->exec("UPDATE `$db`.order_installment SET due_date = '2000-02-01' WHERE id = $second");
+        $list = $this->get('/installments')->body();
+        $this->assertContains('Parcelas', $list);
+        $this->assertTrue(strpos($list, "/installments/$first\"") < strpos($list, "/installments/$second\"") && strpos($list, "/installments/$second\"") < strpos($list, "/installments/$third\""), 'ordenadas pelo vencimento crescente');
+        $this->assertContains("/installments/$third", $this->get('/installments', ['order' => (string) $id, 'customer' => 'mar'])->body(), 'filtro por pedido e cliente');
+        $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['order' => '999'])->body());
+        $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['customer' => 'zzz'])->body());
+        $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['order' => 'abc'])->body(), 'pedido inválido não lista tudo');
+        $detail = $this->get("/installments/$first")->body();
+        $this->assertContains("Parcela 1/3 do pedido #$id", $detail);
+        $this->assertContains('Maria', $detail);
+        $this->assertFalse(str_contains($detail, 'value="overdue"'), 'atrasado não é opção da combo');
+        $this->assertSame(404, $this->get('/installments/9999')->status());
+
+        $form = ['status' => 'paid', 'pay_date' => ''];
+        $this->assertSame(422, $this->submit("/installments/$first", "/installments/$first", $form)->status(), 'pagar exige a data');
+        $this->assertSame(422, $this->submit("/installments/$first", "/installments/$first", ['pay_date' => '2999-01-01'] + $form)->status(), 'data futura');
+        $this->assertSame(422, $this->submit("/installments/$first", "/installments/$first", ['status' => 'overdue'])->status(), 'atrasado só pelo sistema');
+        $this->assertSame(422, $this->submit("/installments/$first", "/installments/$first", ['status' => 'xx'])->status());
+        $this->assertSame('open', $this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $first"));
+        $r = $this->submit("/installments/$first", "/installments/$first", ['pay_date' => '2026-11-20'] + $form);
+        $this->assertSame("/installments/$first", $this->location($r));
+        $this->assertSame(['paid', '2026-11-20'], [$this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $first"), $this->scalar("SELECT pay_date FROM `$db`.order_installment WHERE id = $first")]);
+        $this->assertContains('Parcela atualizada.', $this->get("/installments/$first")->body());
+        $this->assertContains('20/11/2026', $this->get('/installments', ['status' => 'paid'])->body());
+        $this->submit("/installments/$first", "/installments/$first", ['status' => 'open']);
+        $this->assertSame(['overdue', null], [$this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $first"), $this->scalar("SELECT pay_date FROM `$db`.order_installment WHERE id = $first")], 'reaberta depois do vencimento');
+
+        // The daily routine flags the open installment past due and leaves the future one alone.
+        $this->assertSame(1, $this->container->get(OrderInstallmentServiceInterface::class)->markOverdue());
+        $this->assertSame(['overdue', 'open'], [$this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $second"), $this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $third")]);
+        $this->assertContains('Atrasado', $this->get("/orders/$id")->body());
+        $this->assertSame(0, $this->container->get(OrderInstallmentServiceInterface::class)->markOverdue(), 'rodar de novo não muda nada');
+
         $this->assertSame('90.00', $this->scalar("SELECT unit_price FROM `$db`.order_item WHERE order_id = $id"));
         $this->assertSame('60.00', $this->scalar("SELECT unit_cost FROM `$db`.order_item WHERE order_id = $id"));
         $this->assertSame(8, (int) $this->scalar("SELECT stock FROM `$db`.product"));
         $this->assertContains('R$ 173,50', $this->get("/orders/$id")->body());
+
+        // The orders list shows cost (2 x 60,00) and real gain (173,50 - 120,00) per order and in the footer sum.
+        $today = (string) $this->scalar('SELECT CURDATE()');
+        $list = $this->get('/orders', ['from' => $today, 'to' => $today])->body();
+        $this->assertContains('R$ 120,00', $list, 'custo do pedido');
+        $this->assertContains('R$ 53,50', $list, 'ganho real do pedido');
+        $this->assertContains('<tfoot>', $list, 'somatório no fim da tabela');
+        $this->assertContains('Total de 1 pedido(s)', $list);
+        $this->assertContains('value="' . $today . '"', $list, 'período preservado nos campos');
+        $tomorrow = (string) $this->scalar('SELECT CURDATE() + INTERVAL 1 DAY');
+        $yesterday = (string) $this->scalar('SELECT CURDATE() - INTERVAL 1 DAY');
+        $this->assertContains('Nenhum pedido encontrado.', $this->get('/orders', ['from' => $tomorrow])->body(), 'a partir de amanhã');
+        $this->assertContains('Nenhum pedido encontrado.', $this->get('/orders', ['to' => $yesterday])->body(), 'até ontem');
+        $this->assertContains('#' . $id, $this->get('/orders', ['from' => $tomorrow, 'to' => $yesterday])->body(), 'período invertido é corrigido');
+        $this->assertContains('#' . $id, $this->get('/orders', ['from' => 'lixo', 'to' => '2026-02-31'])->body(), 'datas inválidas são ignoradas');
 
         // The WhatsApp summary only exists for completed orders.
         $this->assertSame(409, $this->get("/orders/$id/banner.png")->status(), 'pedido aberto não gera imagem');

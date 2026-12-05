@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Patylook\Controllers;
 
+use DateTimeImmutable;
+
 use Patylook\Contracts\OrderBannerServiceInterface;
 use Patylook\Contracts\OrderServiceInterface;
 use Patylook\Core\Request;
@@ -36,13 +38,28 @@ final class OrderController extends Controller
     {
         $q = $request->query('q');
         $status = OrderStatus::tryFrom($request->query('status'));
-        $result = $this->orders->list($this->pageNumber($request), $status, $q);
+        $from = $this->day($request->query('from'));
+        $to = $this->day($request->query('to'));
+        if ($from !== null && $to !== null && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+        $result = $this->orders->list($this->pageNumber($request), $status, $q, $from, $to);
         $page = $this->responder->newPage($request, 'Pedidos', 'orders');
         $page->data['orders'] = $result->items;
+        $page->data['totals'] = $this->orders->totals($status, $q, $from, $to);
         $page->data['query'] = $q;
         $page->data['status'] = $status?->value ?? '';
+        $page->data['from'] = $from?->format('Y-m-d') ?? '';
+        $page->data['to'] = $to?->format('Y-m-d') ?? '';
         $page->data['pager'] = Pager::for($request, $result);
         return $this->responder->view('order_list', $page);
+    }
+
+    /** A "YYYY-MM-DD" query value as midnight of that day; null when empty or not a real date. */
+    private function day(string $value): ?DateTimeImmutable
+    {
+        $day = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        return $day !== false && $day->format('Y-m-d') === $value ? $day : null;
     }
 
     public function create(Request $request): Response
@@ -61,6 +78,11 @@ final class OrderController extends Controller
         $installments = Str::toInt($rawInstallments);
         if ($rawInstallments !== '' && $installments === null) {
             $form->errors->add('installments', 'Quantidade de parcelas inválida');
+        }
+        $rawDueDay = $form->str('due_day');
+        $dueDay = Str::toInt($rawDueDay);
+        if ($rawDueDay !== '' && $dueDay === null) {
+            $form->errors->add('due_day', 'Dia de vencimento inválido');
         }
 
         $rows = [];
@@ -93,12 +115,12 @@ final class OrderController extends Controller
             $items[] = new OrderItemInput($row->productId, $quantity ?? 0, $itemDiscount);
         }
 
-        $draft = new OrderDraft($customerId, $paymentTypeId, $form->str('discount'), $notes, $rows, $rawInstallments);
+        $draft = new OrderDraft($customerId, $paymentTypeId, $form->str('discount'), $notes, $rows, $rawInstallments, $rawDueDay);
         try {
             $form->throwIfInvalid();
             $order = $this->orders->create(
                 $this->user($request),
-                new CreateOrderInput($customerId, $paymentTypeId, $discount, $notes, $items, $installments),
+                new CreateOrderInput($customerId, $paymentTypeId, $discount, $notes, $items, $installments, $dueDay),
             );
         } catch (ValidationException $e) {
             return $this->form($request, 422, $draft, $e->fields());
@@ -164,7 +186,7 @@ final class OrderController extends Controller
     {
         $data = $this->orders->formData();
         if ($draft->rows === []) {
-            $draft = new OrderDraft($draft->customerId, $draft->paymentTypeId, $draft->discount, $draft->notes, [new OrderRow()], $draft->installments);
+            $draft = new OrderDraft($draft->customerId, $draft->paymentTypeId, $draft->discount, $draft->notes, [new OrderRow()], $draft->installments, $draft->dueDay);
         }
         $page = $this->responder->newPage($request, 'Novo pedido', 'orders');
         $page->errors = $errors;

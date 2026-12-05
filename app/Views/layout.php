@@ -9,6 +9,7 @@ $nav = static fn (string $key): string => $page->active === $key ? 'active' : ''
 $icons = [
     'dashboard' => '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
     'orders' => '<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 3h3l2.7 12.4a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 7H6"/>',
+    'installments' => '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15h3"/>',
     'products' => '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
     'showcase' => '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     'categories' => '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>',
@@ -23,6 +24,7 @@ $icon = static fn (string $key): string => '<svg class="icon" viewBox="0 0 24 24
 $menu = [
     ['/', 'dashboard', 'Painel'],
     ['/orders', 'orders', 'Pedidos'],
+    ['/installments', 'installments', 'Parcelas'],
     ['/products', 'products', 'Produtos'],
     ['/showcase', 'showcase', 'Mostruário'],
     ['/categories', 'categories', 'Categorias'],
@@ -43,7 +45,7 @@ if ($user !== null && $user->admin) {
   <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
   <link rel="preload" href="/static/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/app.css?v=<?= e((string) @filemtime(__DIR__ . '/../../public/static/css/app.css')) ?>">
 </head>
 <body>
 <?php if ($user !== null): ?>

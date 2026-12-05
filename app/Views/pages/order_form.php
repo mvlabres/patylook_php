@@ -44,7 +44,13 @@ $view->script('/static/js/order.js');
     <div class="field">
       <label for="t-installment">Valor de cada parcela</label>
       <input id="t-installment" type="text" value="—" readonly tabindex="-1">
-      <small class="hint">Só visual: valor final (após desconto e acréscimo) dividido pelas parcelas.</small>
+      <small class="hint" id="t-installment-hint">Só visual: valor final (após desconto e acréscimo) dividido pelas parcelas.</small>
+    </div>
+    <div class="field<?= isset($errors['due_day']) ? ' has-error' : '' ?>">
+      <label for="f-due_day">Vencimento</label>
+      <input id="f-due_day" name="due_day" type="number" inputmode="numeric" min="1" max="<?= e(\Patylook\Models\Order::MAX_DUE_DAY) ?>" step="1" value="<?= e($form->dueDay) ?>" placeholder="Dia do mês"<?= $credit ? '' : ' disabled' ?>>
+      <small class="hint">Dia do mês de vencimento das parcelas; a primeira vence no mês seguinte ao do pedido. Em meses mais curtos vale o último dia.</small>
+      <?php if (isset($errors['due_day'])): ?><small class="field-error"><?= e($errors['due_day']) ?></small><?php endif ?>
     </div>
   </div>
 

@@ -40,6 +40,11 @@
 - [x] Status workflow (5 estados)
 - [x] Histórico completo
 - [x] Cálculo automático de totais
+- [x] Crediário (categoria `credit`): parcelas + dia de vencimento em `/orders/new`; cada parcela é gravada em `order_installment` (sobra da divisão na 1ª parcela; 1ª vence no mês seguinte ao do pedido; dia 31 vira o último dia em meses curtos)
+- [x] Gestão de parcelas (`/installments`, `/installments/{id}`): lista por vencimento crescente com filtro por pedido, cliente e status; detalhe com alteração de status (Aberto/Pago + `pay_date`); migration 009
+- [x] Rotina diária de atraso: `OverdueInstallmentSweeper` roda na 1ª requisição do dia (pós-resposta) e `php bin/patylook update-installments` serve para cron; marca como Atrasado as parcelas abertas, sem `pay_date`, vencidas e de pedido não cancelado
+- [x] Nova categoria de pagamento `credit_card` (cartão de crédito, sem parcelas no sistema) — migrations 007 e 008
+- [x] Lista de pedidos (`/orders`): colunas Custo (soma de `quantity × unit_cost` dos itens) e Ganho real (total − custo), rodapé `<tfoot>` com a soma de todos os pedidos do filtro (não só da página) e filtro de período `from`/`to` (dias inclusivos, pela data de criação); sem migration
 
 ### Mostruário Público (/mostruario)
 - [x] Listagem de produtos ativos

@@ -17,6 +17,7 @@ use Patylook\Dto\CreateOrderInput;
 use Patylook\Dto\OrderFilter;
 use Patylook\Dto\OrderFormData;
 use Patylook\Dto\OrderItemInput;
+use Patylook\Dto\OrderTotals;
 use Patylook\Dto\Page;
 use Patylook\Exceptions\InsufficientStockException;
 use Patylook\Exceptions\InvalidTransitionException;
@@ -63,6 +64,7 @@ final class OrderService implements OrderServiceInterface
             discount: $input->discount,
             notes: $input->notes,
             installments: $input->installments,
+            dueDay: $input->dueDay,
         );
         $order->normalize();
 
@@ -96,6 +98,7 @@ final class OrderService implements OrderServiceInterface
         $v->throwIfAny();
 
         $order->calculate($surcharge, $credit);
+        $order->planInstallments($today);
 
         // Lock stock rows in a stable order so concurrent orders cannot deadlock.
         usort($order->items, fn (OrderItem $a, OrderItem $b): int => $a->productId <=> $b->productId);
@@ -150,11 +153,17 @@ final class OrderService implements OrderServiceInterface
         return $this->orders->findById($id);
     }
 
-    public function list(int $page, ?OrderStatus $status, string $search): Page
+    public function list(int $page, ?OrderStatus $status, string $search, ?DateTimeImmutable $from = null, ?DateTimeImmutable $to = null): Page
     {
         [$page, $params] = Pagination::params($page, $search);
-        $result = $this->orders->list(new OrderFilter($params, $status));
+        $result = $this->orders->list(new OrderFilter($params, $status, $from, $to));
         return Pagination::page($result->items, $result->total, $page);
+    }
+
+    public function totals(?OrderStatus $status, string $search, ?DateTimeImmutable $from = null, ?DateTimeImmutable $to = null): OrderTotals
+    {
+        [, $params] = Pagination::params(1, $search);
+        return $this->orders->totals(new OrderFilter($params, $status, $from, $to));
     }
 
     public function changeStatus(int $id, OrderStatus $next): void
