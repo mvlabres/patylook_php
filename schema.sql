@@ -197,8 +197,10 @@ CREATE TABLE IF NOT EXISTS `patylook`.`payment_type` (
   `name` VARCHAR(45) NOT NULL,
   `description` VARCHAR(45) NOT NULL,
   `surcharge_percent` DECIMAL(5,2) NOT NULL,
+  `category` VARCHAR(20) NOT NULL DEFAULT 'cash',
   PRIMARY KEY (`id`),
-  UNIQUE INDEX `name_UNIQUE` (`name` ASC))
+  UNIQUE INDEX `name_UNIQUE` (`name` ASC),
+  CONSTRAINT `chk_payment_category` CHECK (`category` IN ('cash', 'credit', 'debit', 'credit_card')))
 ENGINE = InnoDB;
 
 
@@ -219,6 +221,7 @@ CREATE TABLE IF NOT EXISTS `patylook`.`orders` (
   `payment_addition` DECIMAL(12,2) NOT NULL DEFAULT 0,
   `total` DECIMAL(12,2) NOT NULL DEFAULT 0,
   `notes` TEXT NULL,
+  `installments` INT NULL,
   PRIMARY KEY (`id`),
   INDEX `fk_order_user1_idx` (`user_id` ASC),
   INDEX `fk_order_customer1_idx` (`customer_id` ASC),
@@ -273,6 +276,29 @@ CREATE TABLE IF NOT EXISTS `patylook`.`order_item` (
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
+
+
+-- -----------------------------------------------------
+-- Table `patylook`.`order_installment`
+-- Parcelas (vencimento e valor) dos pedidos pagos no crediário (categoria credit).
+-- -----------------------------------------------------
+DROP TABLE IF EXISTS `patylook`.`order_installment` ;
+
+CREATE TABLE IF NOT EXISTS `patylook`.`order_installment` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `order_id` INT NOT NULL,
+  `installment_number` INT NOT NULL,
+  `due_date` DATE NOT NULL,
+  `amount` DECIMAL(10, 2) NOT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'open',
+  `pay_date` DATE NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT `chk_order_installment_status` CHECK (`status` IN ('open', 'paid', 'overdue')),
+  FOREIGN KEY (`order_id`) REFERENCES `patylook`.`orders`(`id`) ON DELETE CASCADE,
+  UNIQUE KEY `uk_order_installment_number` (`order_id`, `installment_number`),
+  INDEX `idx_order_installment_due_date` (`due_date`),
+  INDEX `idx_order_installment_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
 -- -----------------------------------------------------

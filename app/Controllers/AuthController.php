@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Patylook\Controllers;
 
+use DateTimeImmutable;
 use Patylook\Contracts\AuthServiceInterface;
 use Patylook\Contracts\DashboardServiceInterface;
 use Patylook\Contracts\UserServiceInterface;
+use Patylook\Core\Formatter;
 use Patylook\Core\Request;
 use Patylook\Core\Response;
 use Patylook\Exceptions\InvalidCredentialsException;
@@ -25,6 +27,7 @@ final class AuthController extends Controller
         private readonly AuthServiceInterface $auth,
         private readonly UserServiceInterface $users,
         private readonly DashboardServiceInterface $dashboard,
+        private readonly Formatter $formatter,
         private readonly SessionCookie $cookie,
     ) {
         parent::__construct($responder);
@@ -68,6 +71,56 @@ final class AuthController extends Controller
         $page = $this->responder->newPage($request, 'Painel', 'dashboard');
         $page->data['dashboard'] = $this->dashboard->load();
         return $this->responder->view('dashboard', $page);
+    }
+
+    /** Returns dashboard data for a given period as JSON (for AJAX updates). */
+    public function dashboardData(Request $request): Response
+    {
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $periodStart = null;
+        $periodEnd = null;
+
+        if ($from !== '') {
+            try {
+                $periodStart = new DateTimeImmutable($from);
+            } catch (\Exception) {
+                return Response::json(['error' => 'Data inicial inválida'], 400);
+            }
+        }
+
+        if ($to !== '') {
+            try {
+                $periodEnd = new DateTimeImmutable($to);
+            } catch (\Exception) {
+                return Response::json(['error' => 'Data final inválida'], 400);
+            }
+        }
+
+        if ($periodStart !== null && $periodEnd !== null && $periodStart > $periodEnd) {
+            return Response::json(['error' => 'Data inicial não pode ser posterior à data final'], 400);
+        }
+
+        $data = $this->dashboard->load($periodStart, $periodEnd);
+        return Response::json([
+            'periodStart' => $data->periodStart->format('Y-m-d'),
+            'periodEnd' => $data->periodEnd->format('Y-m-d'),
+            'summary' => [
+                'openOrders' => $data->summary->openOrders,
+                'completedOrders' => $data->summary->completedOrders,
+                'completedTotal' => [
+                    'formatted' => $this->formatter->money($data->summary->completedTotal),
+                ],
+            ],
+            'lowStock' => $data->lowStock,
+            'recentOrders' => array_map(fn(\Patylook\Models\Order $o) => [
+                'id' => $o->id,
+                'createdAt' => $this->formatter->datetime($o->createdAt),
+                'customerName' => $o->customerName,
+                'status' => $o->status->value,
+                'total' => $this->formatter->money($o->total),
+            ], $data->recentOrders),
+        ]);
     }
 
     public function profile(Request $request): Response

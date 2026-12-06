@@ -9,19 +9,25 @@ use Patylook\Contracts\OrderRepositoryInterface;
 use Patylook\Dto\ListResult;
 use Patylook\Dto\OrderFilter;
 use Patylook\Dto\OrderSummary;
+use Patylook\Dto\OrderTotals;
 use Patylook\Exceptions\ConflictException;
 use Patylook\Exceptions\NotFoundException;
+use Patylook\Models\InstallmentStatus;
 use Patylook\Models\Money;
 use Patylook\Models\Order;
+use Patylook\Models\OrderInstallment;
 use Patylook\Models\OrderItem;
 use Patylook\Models\OrderStatus;
 use Patylook\Support\Str;
 
 final class MysqlOrderRepository extends MysqlRepository implements OrderRepositoryInterface
 {
+    /** Product cost of one order row: quantity x the unit cost snapshotted on each item. */
+    private const COST = '(SELECT COALESCE(SUM(oi.quantity * oi.unit_cost), 0) FROM order_item oi WHERE oi.order_id = o.id)';
+
     private const SELECT = "SELECT o.id, o.user_id, o.customer_id, o.payment_type_id, o.status, o.subtotal, o.discount, "
-        . "o.payment_addition, o.total, COALESCE(o.notes, '') AS notes, o.created_at, u.name AS user_name, "
-        . 'c.name AS customer_name, pt.name AS payment_type_name '
+        . "o.payment_addition, o.total, COALESCE(o.notes, '') AS notes, o.installments, o.created_at, u.name AS user_name, "
+        . 'c.name AS customer_name, pt.name AS payment_type_name, ' . self::COST . ' AS cost '
         . 'FROM orders o JOIN `user` u ON u.id = o.user_id JOIN customer c ON c.id = o.customer_id '
         . 'JOIN payment_type pt ON pt.id = o.payment_type_id ';
 
@@ -39,22 +45,24 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
             paymentAddition: self::money($row['payment_addition']),
             total: self::money($row['total']),
             notes: (string) $row['notes'],
+            installments: $row['installments'] === null ? null : (int) $row['installments'],
             createdAt: $this->timestamp($row['created_at']),
             userName: (string) $row['user_name'],
             customerName: (string) $row['customer_name'],
             paymentTypeName: (string) $row['payment_type_name'],
+            cost: self::money($row['cost']),
         );
     }
 
     public function create(Order $order): void
     {
         $this->db->execute(
-            'INSERT INTO orders (user_id, customer_id, payment_type_id, status, subtotal, discount, payment_addition, total, notes) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO orders (user_id, customer_id, payment_type_id, status, subtotal, discount, payment_addition, total, notes, installments) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $order->userId, $order->customerId, $order->paymentTypeId, $order->status->value,
                 $order->subtotal->decimal(), $order->discount->decimal(), $order->paymentAddition->decimal(),
-                $order->total->decimal(), self::nullString($order->notes),
+                $order->total->decimal(), self::nullString($order->notes), $order->installments,
             ],
         );
         $order->id = $this->db->lastInsertId();
@@ -67,6 +75,13 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
                     $order->id, $item->productId, $item->quantity, $item->unitPrice->decimal(),
                     $item->unitCost->decimal(), $item->discount->decimal(), $item->pricebookId,
                 ],
+            );
+        }
+
+        foreach ($order->installmentPlan as $installment) {
+            $this->db->execute(
+                'INSERT INTO order_installment (order_id, installment_number, due_date, amount, status) VALUES (?, ?, ?, ?, ?)',
+                [$order->id, $installment->installmentNumber, self::dateParam($installment->dueDate), $installment->amount->decimal(), $installment->status->value],
             );
         }
     }
@@ -97,10 +112,59 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
                 productSku: (string) $r['product_sku'],
             );
         }
+
+        $installments = $this->db->select(
+            'SELECT id, installment_number, due_date, amount, status, pay_date, created_at FROM order_installment '
+            . 'WHERE order_id = ? ORDER BY installment_number',
+            [$id],
+        );
+        foreach ($installments as $r) {
+            $order->installmentPlan[] = new OrderInstallment(
+                id: (int) $r['id'],
+                orderId: $id,
+                installmentNumber: (int) $r['installment_number'],
+                dueDate: $this->date($r['due_date']) ?? new DateTimeImmutable(),
+                amount: self::money($r['amount']),
+                createdAt: $this->timestamp($r['created_at']),
+                status: InstallmentStatus::from((string) $r['status']),
+                payDate: $this->date($r['pay_date']),
+                installmentCount: count($installments),
+            );
+        }
         return $order;
     }
 
     public function list(OrderFilter $filter): ListResult
+    {
+        [$where, $args] = $this->where($filter);
+        $total = (int) $this->db->scalar(
+            'SELECT COUNT(*) FROM orders o JOIN customer c ON c.id = o.customer_id ' . $where,
+            $args,
+        );
+        $rows = $this->db->select(
+            self::SELECT . $where . 'ORDER BY o.id DESC LIMIT ? OFFSET ?',
+            [...$args, $filter->params->limit, $filter->params->offset],
+        );
+        return new ListResult(array_map($this->hydrate(...), $rows), $total);
+    }
+
+    public function totals(OrderFilter $filter): OrderTotals
+    {
+        [$where, $args] = $this->where($filter);
+        $row = $this->db->selectOne(
+            'SELECT COALESCE(SUM(o.total), 0) AS total, COALESCE(SUM(' . self::COST . '), 0) AS cost '
+            . 'FROM orders o JOIN customer c ON c.id = o.customer_id ' . $where,
+            $args,
+        ) ?? ['total' => '0', 'cost' => '0'];
+        return new OrderTotals(self::money($row['total']), self::money($row['cost']));
+    }
+
+    /**
+     * The WHERE clause (empty or ending in a space) and its arguments for a listing filter.
+     *
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private function where(OrderFilter $filter): array
     {
         $conditions = [];
         $args = [];
@@ -114,22 +178,23 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
             $conditions[] = '(c.name LIKE ? OR o.id = ?)';
             array_push($args, self::likePattern($search), $id);
         }
-        $where = $conditions === [] ? '' : 'WHERE ' . implode(' AND ', $conditions) . ' ';
-
-        $total = (int) $this->db->scalar(
-            'SELECT COUNT(*) FROM orders o JOIN customer c ON c.id = o.customer_id ' . $where,
-            $args,
-        );
-        $rows = $this->db->select(
-            self::SELECT . $where . 'ORDER BY o.id DESC LIMIT ? OFFSET ?',
-            [...$args, $filter->params->limit, $filter->params->offset],
-        );
-        return new ListResult(array_map($this->hydrate(...), $rows), $total);
+        if ($filter->from !== null) {
+            $conditions[] = 'o.created_at >= ?';
+            $args[] = $filter->from->setTime(0, 0)->format('Y-m-d H:i:s');
+        }
+        if ($filter->to !== null) {
+            $conditions[] = 'o.created_at < ?';
+            $args[] = $filter->to->setTime(0, 0)->modify('+1 day')->format('Y-m-d H:i:s');
+        }
+        return [$conditions === [] ? '' : 'WHERE ' . implode(' AND ', $conditions) . ' ', $args];
     }
 
-    public function recent(int $limit): array
+    public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array
     {
-        $rows = $this->db->select(self::SELECT . 'ORDER BY o.id DESC LIMIT ?', [$limit]);
+        $rows = $this->db->select(
+            self::SELECT . 'WHERE o.created_at >= ? AND o.created_at <= ? ORDER BY o.id DESC LIMIT ?',
+            [$since->format('Y-m-d H:i:s'), $until->format('Y-m-d H:i:s'), $limit]
+        );
         return array_map($this->hydrate(...), $rows);
     }
 
@@ -144,13 +209,13 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
         }
     }
 
-    public function summary(DateTimeImmutable $since): OrderSummary
+    public function summary(DateTimeImmutable $since, DateTimeImmutable $until): OrderSummary
     {
         $row = $this->db->selectOne(
             "SELECT COALESCE(SUM(status = 'open'), 0) AS open_orders, COALESCE(SUM(status = 'completed'), 0) AS completed_orders, "
             . "COALESCE(SUM(CASE WHEN status = 'completed' THEN total ELSE 0 END), 0) AS completed_total "
-            . 'FROM orders WHERE created_at >= ?',
-            [$since->format('Y-m-d H:i:s')],
+            . 'FROM orders WHERE created_at >= ? AND created_at <= ?',
+            [$since->format('Y-m-d H:i:s'), $until->format('Y-m-d H:i:s')],
         ) ?? ['open_orders' => 0, 'completed_orders' => 0, 'completed_total' => '0'];
         return new OrderSummary(
             (int) $row['open_orders'],

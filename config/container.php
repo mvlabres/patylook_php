@@ -14,6 +14,8 @@ use Patylook\Contracts\ImageProcessorInterface;
 use Patylook\Contracts\ImageStorageInterface;
 use Patylook\Contracts\LoggerInterface;
 use Patylook\Contracts\LoginThrottleInterface;
+use Patylook\Contracts\OrderInstallmentRepositoryInterface;
+use Patylook\Contracts\OrderInstallmentServiceInterface;
 use Patylook\Contracts\OrderRepositoryInterface;
 use Patylook\Contracts\OrderServiceInterface;
 use Patylook\Contracts\PasswordHasherInterface;
@@ -29,6 +31,8 @@ use Patylook\Contracts\ProductRepositoryInterface;
 use Patylook\Contracts\ProductServiceInterface;
 use Patylook\Contracts\SessionStoreInterface;
 use Patylook\Contracts\MainSellerRepositoryInterface;
+use Patylook\Contracts\OrderBannerRendererInterface;
+use Patylook\Contracts\OrderBannerServiceInterface;
 use Patylook\Contracts\ShowcaseServiceInterface;
 use Patylook\Contracts\TransactionManagerInterface;
 use Patylook\Contracts\UserRepositoryInterface;
@@ -51,6 +55,7 @@ use Patylook\Infrastructure\FileLogger;
 use Patylook\Infrastructure\FileLoginThrottle;
 use Patylook\Infrastructure\FileSessionStore;
 use Patylook\Infrastructure\GdImageProcessor;
+use Patylook\Infrastructure\GdOrderBannerRenderer;
 use Patylook\Infrastructure\LocalImageStorage;
 use Patylook\Infrastructure\SystemClock;
 use Patylook\Middleware\EnsureReady;
@@ -58,6 +63,7 @@ use Patylook\Middleware\RequireAuth;
 use Patylook\Middleware\SameOrigin;
 use Patylook\Repositories\Mysql\MysqlBrandRepository;
 use Patylook\Repositories\Mysql\MysqlCustomerRepository;
+use Patylook\Repositories\Mysql\MysqlOrderInstallmentRepository;
 use Patylook\Repositories\Mysql\MysqlOrderRepository;
 use Patylook\Repositories\Mysql\MysqlPaymentTypeRepository;
 use Patylook\Repositories\Mysql\MysqlPricebookRepository;
@@ -69,7 +75,9 @@ use Patylook\Services\AuthService;
 use Patylook\Services\BrandService;
 use Patylook\Services\CustomerService;
 use Patylook\Services\DashboardService;
+use Patylook\Services\OrderInstallmentService;
 use Patylook\Services\OrderService;
+use Patylook\Services\OverdueInstallmentSweeper;
 use Patylook\Services\PaymentTypeService;
 use Patylook\Services\PricebookService;
 use Patylook\Services\ProductCategoryService;
@@ -77,6 +85,7 @@ use Patylook\Services\ProductImageService;
 use Patylook\Services\ProductService;
 use Patylook\Services\SessionGarbageCollector;
 use Patylook\Repositories\Mysql\MysqlMainSellerRepository;
+use Patylook\Services\OrderBannerService;
 use Patylook\Services\ShowcaseService;
 use Patylook\Services\Support\AdminRule;
 use Patylook\Services\UserService;
@@ -129,6 +138,7 @@ return static function (Container $c, Config $config): void {
     $c->singleton(CustomerRepositoryInterface::class, MysqlCustomerRepository::class);
     $c->singleton(PaymentTypeRepositoryInterface::class, MysqlPaymentTypeRepository::class);
     $c->singleton(OrderRepositoryInterface::class, MysqlOrderRepository::class);
+    $c->singleton(OrderInstallmentRepositoryInterface::class, MysqlOrderInstallmentRepository::class);
     $c->singleton(ProductImageRepositoryInterface::class, MysqlProductImageRepository::class);
 
     // Services
@@ -151,12 +161,19 @@ return static function (Container $c, Config $config): void {
     $c->singleton(PricebookServiceInterface::class, PricebookService::class);
     $c->singleton(ProductImageServiceInterface::class, ProductImageService::class);
     $c->singleton(MainSellerRepositoryInterface::class, MysqlMainSellerRepository::class);
+    $c->singleton(OrderBannerRendererInterface::class, fn (): OrderBannerRendererInterface => new GdOrderBannerRenderer(
+        $config->basePath . '/resources/fonts',
+        $config->basePath . '/public/static/img/logo.png',
+    ));
+    $c->singleton(OrderBannerServiceInterface::class, OrderBannerService::class);
     $c->singleton(ShowcaseServiceInterface::class, ShowcaseService::class);
     $c->singleton(CustomerServiceInterface::class, CustomerService::class);
     $c->singleton(PaymentTypeServiceInterface::class, PaymentTypeService::class);
     $c->singleton(OrderServiceInterface::class, OrderService::class);
+    $c->singleton(OrderInstallmentServiceInterface::class, OrderInstallmentService::class);
     $c->singleton(DashboardServiceInterface::class, DashboardService::class);
     $c->singleton(SessionGarbageCollector::class);
+    $c->singleton(OverdueInstallmentSweeper::class);
 
     // Web
     $c->singleton(Formatter::class);
@@ -182,7 +199,7 @@ return static function (Container $c, Config $config): void {
         $c->get(LoggerInterface::class),
         [SameOrigin::class, EnsureReady::class],
         [$c->get(SecurityHeaders::class)],
-        [$c->get(SessionGarbageCollector::class)],
+        [$c->get(SessionGarbageCollector::class), $c->get(OverdueInstallmentSweeper::class)],
         [RequireAuth::class],
     ));
 };

@@ -8,9 +8,11 @@ declare(strict_types=1);
  *
  *   php bin/patylook hash-password   prints a bcrypt hash for user.password (never touches the database)
  *   php bin/patylook verify-schema   read-only check of the existing database
+ *   php bin/patylook update-installments   marks the installments past due as overdue (the daily routine; for cron)
  *   php bin/patylook serve [addr]    local development server (default localhost:8080)
  */
 
+use Patylook\Contracts\OrderInstallmentServiceInterface;
 use Patylook\Core\Config;
 use Patylook\Exceptions\ValidationException;
 use Patylook\Infrastructure\BcryptHasher;
@@ -57,6 +59,16 @@ switch ($command) {
         }
         break;
 
+    case 'update-installments':
+        try {
+            $count = $container->get(OrderInstallmentServiceInterface::class)->markOverdue();
+            echo "Parcelas marcadas como atrasadas: {$count}", PHP_EOL;
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'erro: ' . $e->getMessage() . PHP_EOL);
+            exit(1);
+        }
+        break;
+
     case 'serve':
         $address = $argv[2] ?? 'localhost:8080';
         $root = dirname(__DIR__) . '/public';
@@ -65,7 +77,7 @@ switch ($command) {
         break;
 
     default:
-        fwrite(STDERR, "Uso: php bin/patylook <hash-password|verify-schema|bootstrap|serve>\n");
+        fwrite(STDERR, "Uso: php bin/patylook <hash-password|verify-schema|bootstrap|update-installments|serve>\n");
         exit($command === '' ? 0 : 1);
 }
 

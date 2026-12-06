@@ -17,6 +17,7 @@ final readonly class Dashboard
         public int $lowStock,
         public array $recentOrders,
         public DateTimeImmutable $periodStart,
+        public DateTimeImmutable $periodEnd,
     ) {
     }
 }

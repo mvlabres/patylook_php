@@ -17,6 +17,10 @@ final readonly class CreateOrderInput
         public Money $discount,
         public string $notes,
         public array $items,
+        /** Only used when the payment type is credit. */
+        public ?int $installments = null,
+        /** Day of the month the installments fall due on; only used when the payment type is credit. */
+        public ?int $dueDay = null,
     ) {
     }
 }

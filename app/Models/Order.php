@@ -12,6 +12,12 @@ final class Order
 {
     private const MAX_NOTES = 2000;
 
+    /** Highest day of the month an installment can fall due on; shorter months fall back to their last day. */
+    public const MAX_DUE_DAY = 31;
+
+    /** Most installments a credit order accepts. */
+    public const MAX_INSTALLMENTS = 24;
+
     /**
      * @param list<OrderItem> $items
      */
@@ -26,12 +32,60 @@ final class Order
         public Money $paymentAddition = new Money(0),
         public Money $total = new Money(0),
         public string $notes = '',
+        /** Number of installments; only credit payments have one (null otherwise). */
+        public ?int $installments = null,
         public ?DateTimeImmutable $createdAt = null,
         public array $items = [],
+        /** Day of the month the installments fall due on; only credit payments have one (null otherwise). */
+        public ?int $dueDay = null,
+        /** @var list<OrderInstallment> */
+        public array $installmentPlan = [],
         public string $userName = '', // read-only projections
         public string $customerName = '',
         public string $paymentTypeName = '',
+        /** Sum of quantity x unit cost of the items, as snapshotted at creation. */
+        public Money $cost = new Money(0),
     ) {
+    }
+
+    /** What the order really earns: the final total minus what its products cost. */
+    public function profit(): Money
+    {
+        return $this->total->minus($this->cost);
+    }
+
+    /** The value of each installment but the first: the final total (after discount and surcharge) split evenly, rounded down to the cent. */
+    public function installmentValue(): ?Money
+    {
+        if ($this->installments === null || $this->installments < 1) {
+            return null;
+        }
+        return new Money(intdiv($this->total->cents, $this->installments));
+    }
+
+    /**
+     * Splits the total into installments, the cents left over going to the first one. The first falls due
+     * on $dueDay of the month after $orderDate and each next one a month later, clamped to the month's last day.
+     * Requires a calculated order with valid installments and due day.
+     */
+    public function planInstallments(DateTimeImmutable $orderDate): void
+    {
+        $this->installmentPlan = [];
+        if ($this->installments === null || $this->dueDay === null) {
+            return;
+        }
+        $base = intdiv($this->total->cents, $this->installments);
+        $leftover = $this->total->cents - $base * $this->installments;
+        $firstOfMonth = $orderDate->setTime(0, 0)->modify('first day of this month');
+        for ($n = 1; $n <= $this->installments; $n++) {
+            $month = $firstOfMonth->modify(sprintf('+%d months', $n));
+            $day = min($this->dueDay, (int) $month->format('t'));
+            $this->installmentPlan[] = new OrderInstallment(
+                installmentNumber: $n,
+                dueDate: $month->setDate((int) $month->format('Y'), (int) $month->format('n'), $day),
+                amount: new Money($n === 1 ? $base + $leftover : $base),
+            );
+        }
     }
 
     public function normalize(): void
@@ -41,13 +95,23 @@ final class Order
 
     /**
      * Validates the order and derives subtotal, payment addition and total.
-     * The payment surcharge applies over the subtotal after the order discount.
+     * The payment surcharge applies over the subtotal; the order discount is taken off the result, so
+     * it is exactly the amount subtracted from the final value (surcharge included).
      *
      * @throws ValidationException
      */
-    public function calculate(Percent $surcharge): void
+    public function calculate(Percent $surcharge, bool $creditPayment = false): void
     {
         $v = new ValidationException();
+        if (!$creditPayment) {
+            $this->installments = null;
+            $this->dueDay = null;
+        } elseif ($this->installments === null || $this->installments < 1 || $this->installments > self::MAX_INSTALLMENTS) {
+            $v->add('installments', sprintf('Informe a quantidade de parcelas (de 1 a %d)', self::MAX_INSTALLMENTS));
+        }
+        if ($creditPayment && ($this->dueDay === null || $this->dueDay < 1 || $this->dueDay > self::MAX_DUE_DAY)) {
+            $v->add('due_day', sprintf('Informe o dia de vencimento (de 1 a %d)', self::MAX_DUE_DAY));
+        }
         if ($this->customerId <= 0) {
             $v->add('customer_id', 'Cliente é obrigatório');
         }
@@ -74,14 +138,15 @@ final class Order
             $seen[$it->productId] = true;
             $subtotal = $subtotal->plus($it->total());
         }
-        if ($this->discount->isNegative() || $this->discount->cents > $subtotal->cents) {
-            $v->add('discount', 'Desconto deve estar entre zero e o subtotal');
+        $addition = $subtotal->percent($surcharge);
+        $beforeDiscount = $subtotal->plus($addition);
+        if ($this->discount->isNegative() || $this->discount->cents > $beforeDiscount->cents) {
+            $v->add('discount', 'Desconto deve estar entre zero e o valor final com acréscimo (' . $beforeDiscount . ')');
         }
         $v->throwIfAny();
 
-        $base = $subtotal->minus($this->discount);
         $this->subtotal = $subtotal;
-        $this->paymentAddition = $base->percent($surcharge);
-        $this->total = $base->plus($this->paymentAddition);
+        $this->paymentAddition = $addition;
+        $this->total = $beforeDiscount->minus($this->discount);
     }
 }

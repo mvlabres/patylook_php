@@ -9,6 +9,7 @@ use Patylook\Contracts\BrandRepositoryInterface;
 use Patylook\Contracts\ClockInterface;
 use Patylook\Contracts\CustomerRepositoryInterface;
 use Patylook\Contracts\ImageStorageInterface;
+use Patylook\Contracts\OrderInstallmentRepositoryInterface;
 use Patylook\Contracts\OrderRepositoryInterface;
 use Patylook\Contracts\PasswordHasherInterface;
 use Patylook\Contracts\PaymentTypeRepositoryInterface;
@@ -19,10 +20,12 @@ use Patylook\Contracts\ProductRepositoryInterface;
 use Patylook\Contracts\SessionStoreInterface;
 use Patylook\Contracts\TransactionManagerInterface;
 use Patylook\Contracts\UserRepositoryInterface;
+use Patylook\Dto\InstallmentFilter;
 use Patylook\Dto\ListParams;
 use Patylook\Dto\ListResult;
 use Patylook\Dto\OrderFilter;
 use Patylook\Dto\OrderSummary;
+use Patylook\Dto\OrderTotals;
 use Patylook\Dto\ProductTotals;
 use Patylook\Dto\StoredFile;
 use Patylook\Exceptions\ConflictException;
@@ -30,8 +33,11 @@ use Patylook\Exceptions\InsufficientStockException;
 use Patylook\Exceptions\NotFoundException;
 use Patylook\Models\Brand;
 use Patylook\Models\Customer;
+use Patylook\Models\InstallmentStatus;
 use Patylook\Models\Money;
 use Patylook\Models\Order;
+use Patylook\Models\OrderItem;
+use Patylook\Models\OrderInstallment;
 use Patylook\Models\OrderStatus;
 use Patylook\Models\PaymentType;
 use Patylook\Models\Pricebook;
@@ -464,6 +470,7 @@ final class FakeOrders implements OrderRepositoryInterface, Snapshottable
     public function create(Order $order): void
     {
         $order->id = ++$this->nextId;
+        $order->cost = array_reduce($order->items, static fn (Money $sum, OrderItem $i): Money => $sum->plus($i->unitCost->times($i->quantity)), Money::zero());
         $this->items[$order->id] = clone $order;
     }
 
@@ -474,7 +481,29 @@ final class FakeOrders implements OrderRepositoryInterface, Snapshottable
 
     public function list(OrderFilter $filter): ListResult
     {
-        return new ListResult(array_values($this->items), count($this->items));
+        $items = $this->matching($filter);
+        return new ListResult(array_slice($items, $filter->params->offset, $filter->params->limit), count($items));
+    }
+
+    public function totals(OrderFilter $filter): OrderTotals
+    {
+        $orders = $this->matching($filter);
+        return new OrderTotals(
+            array_reduce($orders, static fn (Money $sum, Order $o): Money => $sum->plus($o->total), Money::zero()),
+            array_reduce($orders, static fn (Money $sum, Order $o): Money => $sum->plus($o->cost), Money::zero()),
+        );
+    }
+
+    /** @return list<Order> the orders passing the status and created-day filters, newest first */
+    private function matching(OrderFilter $filter): array
+    {
+        $orders = array_values(array_filter($this->items, static function (Order $o) use ($filter): bool {
+            $day = $o->createdAt?->setTime(0, 0);
+            return ($filter->status === null || $o->status === $filter->status)
+                && ($filter->from === null || ($day !== null && $day >= $filter->from))
+                && ($filter->to === null || ($day !== null && $day <= $filter->to));
+        }));
+        return array_reverse($orders);
     }
 
     public function updateStatus(int $id, OrderStatus $from, OrderStatus $to): void
@@ -485,14 +514,62 @@ final class FakeOrders implements OrderRepositoryInterface, Snapshottable
         $this->items[$id]->status = $to;
     }
 
-    public function summary(DateTimeImmutable $since): OrderSummary
+    public function summary(DateTimeImmutable $since, DateTimeImmutable $until): OrderSummary
     {
         return new OrderSummary();
     }
 
-    public function recent(int $limit): array
+    public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array
     {
         return [];
+    }
+}
+
+final class FakeInstallments implements OrderInstallmentRepositoryInterface, Snapshottable
+{
+    /** @var array<int, OrderInstallment> */
+    public array $items = [];
+
+    public function snapshot(): mixed
+    {
+        return $this->items;
+    }
+
+    public function restore(mixed $snapshot): void
+    {
+        $this->items = $snapshot;
+    }
+
+    public function list(InstallmentFilter $filter): ListResult
+    {
+        $items = array_values(array_filter($this->items, static fn (OrderInstallment $i): bool => ($filter->orderId === null || $i->orderId === $filter->orderId)
+            && ($filter->customer === '' || stripos($i->customerName, $filter->customer) !== false)
+            && ($filter->status === null || $i->status === $filter->status)));
+        usort($items, static fn (OrderInstallment $a, OrderInstallment $b): int => [$a->dueDate, $a->orderId, $a->installmentNumber] <=> [$b->dueDate, $b->orderId, $b->installmentNumber]);
+        return new ListResult(array_slice($items, $filter->params->offset, $filter->params->limit), count($items));
+    }
+
+    public function findById(int $id): OrderInstallment
+    {
+        return $this->items[$id] ?? throw new NotFoundException();
+    }
+
+    public function updateStatus(int $id, InstallmentStatus $status, ?DateTimeImmutable $payDate): void
+    {
+        $i = $this->items[$id];
+        $this->items[$id] = new OrderInstallment($i->id, $i->orderId, $i->installmentNumber, $i->dueDate, $i->amount, $i->createdAt, $status, $payDate, $i->customerId, $i->customerName, $i->installmentCount, $i->orderStatus);
+    }
+
+    public function markOverdue(DateTimeImmutable $today): int
+    {
+        $count = 0;
+        foreach ($this->items as $id => $i) {
+            if ($i->status === InstallmentStatus::Open && $i->payDate === null && $i->dueDate < $today && $i->orderStatus !== OrderStatus::Canceled) {
+                $this->updateStatus($id, InstallmentStatus::Overdue, null);
+                $count++;
+            }
+        }
+        return $count;
     }
 }
 

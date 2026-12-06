@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Patylook\Tests;
 
+use DateTimeImmutable;
+
 use Patylook\Dto\CreateOrderInput;
 use Patylook\Dto\OrderItemInput;
 use Patylook\Exceptions\InvalidTransitionException;
@@ -11,6 +13,7 @@ use Patylook\Exceptions\ValidationException;
 use Patylook\Models\Customer;
 use Patylook\Models\Money;
 use Patylook\Models\OrderStatus;
+use Patylook\Models\PaymentCategory;
 use Patylook\Models\PaymentType;
 use Patylook\Models\Percent;
 use Patylook\Models\Pricebook;
@@ -55,6 +58,7 @@ final class OrderServiceTest extends TestCase
         $payments->items = [
             1 => new PaymentType(id: 1, name: 'Cartão', surchargePercent: new Percent(500)),
             2 => new PaymentType(id: 2, name: 'PIX'),
+            3 => new PaymentType(id: 3, name: 'Crédito', category: PaymentCategory::Credit),
         ];
         $this->orders = new FakeOrders();
         $this->service = new OrderService(
@@ -70,7 +74,7 @@ final class OrderServiceTest extends TestCase
     }
 
     /** @param list<array{0: int, 1: int, 2?: int}> $items product, quantity, item discount */
-    private function input(int $customer, int $payment, array $items, int $discount = 0, string $notes = ''): CreateOrderInput
+    private function input(int $customer, int $payment, array $items, int $discount = 0, string $notes = '', ?int $installments = null, ?int $dueDay = null): CreateOrderInput
     {
         return new CreateOrderInput(
             $customer,
@@ -78,16 +82,74 @@ final class OrderServiceTest extends TestCase
             new Money($discount),
             $notes,
             array_map(fn (array $i): OrderItemInput => new OrderItemInput($i[0], $i[1], new Money($i[2] ?? 0)), $items),
+            $installments,
+            $dueDay,
         );
+    }
+
+    public function testInstallmentsOnlyForCreditPayments(): void
+    {
+        // Credit: the installments are required and kept; the value is the final total split evenly.
+        $order = $this->service->create($this->seller, $this->input(1, 3, [[1, 1]], 0, '', 3, 10));
+        $this->assertSame(3, $order->installments);
+        $this->assertSame(5250, $order->total->cents);
+        $this->assertSame(1750, $order->installmentValue()?->cents, 'total / 3');
+        $this->assertSame(10, $order->dueDay);
+
+        // Not credit: whatever was sent is dropped.
+        $order = $this->service->create($this->seller, $this->input(1, 2, [[1, 1]], 0, '', 5, 10));
+        $this->assertSame(null, $order->installments);
+        $this->assertSame(null, $order->dueDay);
+        $this->assertSame([], $order->installmentPlan);
+        $this->assertSame(null, $order->installmentValue());
+
+        foreach ([null, 0, 25, -1] as $bad) {
+            $this->setUp();
+            $e = $this->assertThrows(ValidationException::class, fn () => $this->service->create($this->seller, $this->input(1, 3, [[1, 1]], 0, '', $bad, 10)), 'parcelas ' . var_export($bad, true));
+            $this->assertTrue($e->has('installments'));
+            $this->assertSame([], $this->orders->items, 'nada persistido');
+        }
+    }
+
+    public function testInstallmentPlanSplitsTotalAndSchedulesDueDates(): void
+    {
+        // 210,00 in 4 on day 10, ordered 2026-11-24 (FakeClock): first falls due next month.
+        $order = $this->service->create($this->seller, $this->input(1, 3, [[1, 4]], 0, '', 4, 10));
+        $plan = $this->orders->items[$order->id]->installmentPlan;
+        $this->assertSame(4, count($plan));
+        $this->assertSame([1, 2, 3, 4], array_map(fn ($i): int => $i->installmentNumber, $plan));
+        $this->assertSame([5250, 5250, 5250, 5250], array_map(fn ($i): int => $i->amount->cents, $plan));
+        $this->assertSame(['2026-12-10', '2027-01-10', '2027-02-10', '2027-03-10'], array_map(fn ($i): string => $i->dueDate->format('Y-m-d'), $plan));
+
+        // The remainder goes to the first installment: 72,50 / 3 = 24,16 + 0,02.
+        $order = $this->service->create($this->seller, $this->input(1, 3, [[1, 1], [2, 1]], 0, '', 3, 10));
+        $plan = $this->orders->items[$order->id]->installmentPlan;
+        $this->assertSame([2418, 2416, 2416], array_map(fn ($i): int => $i->amount->cents, $plan));
+        $this->assertSame(7250, array_sum(array_map(fn ($i): int => $i->amount->cents, $plan)));
+
+        // Day 31 falls back to the last day of shorter months, without drifting later.
+        $order = $this->service->create($this->seller, $this->input(1, 3, [[1, 1]], 0, '', 4, 31));
+        $plan = $this->orders->items[$order->id]->installmentPlan;
+        $this->assertSame(['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31'], array_map(fn ($i): string => $i->dueDate->format('Y-m-d'), $plan));
+    }
+
+    public function testDueDayIsRequiredForCreditPayments(): void
+    {
+        foreach ([null, 0, 32, -1] as $bad) {
+            $this->setUp();
+            $e = $this->assertThrows(ValidationException::class, fn () => $this->service->create($this->seller, $this->input(1, 3, [[1, 1]], 0, '', 3, $bad)), 'dia ' . var_export($bad, true));
+            $this->assertTrue($e->has('due_day'));
+            $this->assertSame([], $this->orders->items, 'nada persistido');
+        }
     }
 
     public function testCreateOrderSnapshotsPricesAndReservesStock(): void
     {
         $order = $this->service->create($this->seller, $this->input(1, 1, [[2, 1], [1, 2, 250]], 500, ' obs '));
-        // 2 x 52,50 - 2,50 = 102,50 ; + 1 x 20,00 = 122,50 ; - 5,00 = 117,50 ; +5% = 5,88 (round half up)
+        // 2 x 52,50 - 2,50 = 102,50 ; + 1 x 20,00 = 122,50 ; +5% = 6,13 (round half up) = 128,63 ; - 5,00 = 123,63
         $this->assertSame(12250, $order->subtotal->cents);
-        $this->assertSame(588, $order->paymentAddition->cents);
-        $this->assertSame(12338, $order->total->cents);
+        $this->assertSame(613, $order->paymentAddition->cents);
+        $this->assertSame(12363, $order->total->cents);
         $this->assertSame(OrderStatus::Open, $order->status);
         $this->assertSame(9, $order->userId);
         $this->assertSame('obs', $order->notes);
@@ -129,6 +191,33 @@ final class OrderServiceTest extends TestCase
         $this->assertSame(10, $this->products->items[1]->stock);
         $this->assertSame(3, $this->products->items[2]->stock);
         $this->assertSame([], $this->orders->items);
+    }
+
+    public function testListAndTotalsFilterByCreationDayAndSumCostAndGain(): void
+    {
+        $first = $this->service->create($this->seller, $this->input(1, 2, [[1, 2]])); // 105,00 ; cost 2 x 35,00 = 70,00
+        $second = $this->service->create($this->seller, $this->input(1, 2, [[2, 2]])); // 40,00 ; cost 2 x 10,00 = 20,00
+        $third = $this->service->create($this->seller, $this->input(1, 2, [[2, 1]])); // 20,00 ; cost 10,00
+        $this->orders->items[$first->id]->createdAt = new DateTimeImmutable('2026-11-01 08:00:00');
+        $this->orders->items[$second->id]->createdAt = new DateTimeImmutable('2026-11-10 23:59:59');
+        $this->orders->items[$third->id]->createdAt = new DateTimeImmutable('2026-11-20 00:00:00');
+
+        $this->assertSame(7000, $this->orders->items[$first->id]->cost->cents);
+        $this->assertSame(3500, $this->orders->items[$first->id]->profit()->cents, 'ganho = total - custo');
+
+        $all = $this->service->totals(null, '');
+        $this->assertSame([16500, 10000, 6500], [$all->total->cents, $all->cost->cents, $all->profit()->cents], 'sem filtro soma todos');
+
+        $from = new DateTimeImmutable('2026-11-05');
+        $to = new DateTimeImmutable('2026-11-10');
+        $ids = fn (array $orders): array => array_map(static fn ($o): int => $o->id, $orders);
+        $this->assertSame([$second->id], $ids($this->service->list(1, null, '', $from, $to)->items), 'o dia final é inclusivo');
+        $this->assertSame([$third->id, $second->id], $ids($this->service->list(1, null, '', $from)->items), 'só data inicial');
+        $this->assertSame([$second->id, $first->id], $ids($this->service->list(1, null, '', null, $to)->items), 'só data final');
+
+        $period = $this->service->totals(null, '', $from, $to);
+        $this->assertSame([4000, 2000, 2000], [$period->total->cents, $period->cost->cents, $period->profit()->cents], 'totais só do período');
+        $this->assertSame(0, $this->service->totals(null, '', new DateTimeImmutable('2027-01-01'))->total->cents, 'período vazio');
     }
 
     public function testChangeStatus(): void
