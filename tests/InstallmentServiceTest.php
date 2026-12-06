@@ -49,14 +49,14 @@ final class InstallmentServiceTest extends TestCase
 
     public function testListIsOrderedByDueDateAndFiltered(): void
     {
-        $page = $this->service->list(1, null, '', null);
+        $page = $this->service->list(1, null, '', null, null, null);
         $this->assertSame([4, 2, 3, 1], array_map(fn (OrderInstallment $i): int => $i->id, $page->items), 'vencimento mais próximo primeiro');
         $this->assertSame(4, $page->total);
 
-        $this->assertSame([2, 1], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, 1, '', null)->items), 'por pedido');
-        $this->assertSame([4, 2, 1], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, null, 'maria', null)->items), 'por cliente (parte do nome)');
-        $this->assertSame([], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, 1, 'joana', null)->items), 'pedido e cliente juntos');
-        $this->assertSame(0, $this->service->list(1, 0, '', null)->total, 'pedido inválido não lista nada');
+        $this->assertSame([2, 1], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, 1, '', null, null, null)->items), 'por pedido');
+        $this->assertSame([4, 2, 1], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, null, 'maria', null, null, null)->items), 'por cliente (parte do nome)');
+        $this->assertSame([], array_map(fn (OrderInstallment $i): int => $i->id, $this->service->list(1, 1, 'joana', null, null, null)->items), 'pedido e cliente juntos');
+        $this->assertSame(0, $this->service->list(1, 0, '', null, null, null)->total, 'pedido inválido não lista nada');
     }
 
     public function testPayingRecordsThePaymentDate(): void

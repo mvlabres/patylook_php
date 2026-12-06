@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Patylook\Controllers;
 
 use DateTimeZone;
+use DateTimeImmutable;
 use Patylook\Contracts\OrderInstallmentServiceInterface;
 use Patylook\Core\Request;
 use Patylook\Core\Response;
@@ -13,6 +14,7 @@ use Patylook\Http\Form;
 use Patylook\Http\Pager;
 use Patylook\Http\Responder;
 use Patylook\Models\InstallmentStatus;
+use Patylook\Models\Money;
 use Patylook\Models\OrderInstallment;
 use Patylook\Support\Str;
 
@@ -34,19 +36,58 @@ final class InstallmentController extends Controller
         // An order number that is not a number matches nothing, rather than silently listing everything.
         $orderId = $order === '' ? null : (Str::toInt(ltrim($order, '#')) ?? 0);
 
-        $result = $this->installments->list($this->pageNumber($request), $orderId, $customer, $status);
+        $startDate = $this->parseDate($request->query('start_date'));
+        $endDate = $this->parseDate($request->query('end_date'));
+
+        $result = $this->installments->list($this->pageNumber($request), $orderId, $customer, $status, $startDate, $endDate);
         $page = $this->responder->newPage($request, 'Parcelas', 'installments');
         $page->data['installments'] = $result->items;
         $page->data['order'] = $order;
         $page->data['customer'] = $customer;
         $page->data['status'] = $status?->value ?? '';
+        $page->data['startDate'] = $request->query('start_date') ?: $this->getFirstDayOfMonth();
+        $page->data['endDate'] = $request->query('end_date') ?: $this->getTodayDate();
         $page->data['pager'] = Pager::for($request, $result);
+        $page->data['totalAmount'] = $this->calculateTotalAmount($result->items);
         return $this->responder->view('installment_list', $page);
     }
 
     public function show(Request $request): Response
     {
         return $this->detail($request, 200, $this->installments->get($this->routeId($request)));
+    }
+
+    private function parseDate(string $dateStr): ?DateTimeImmutable
+    {
+        if ($dateStr === '') {
+            return null;
+        }
+        try {
+            return new DateTimeImmutable($dateStr);
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    private function getFirstDayOfMonth(): string
+    {
+        $now = new DateTimeImmutable('now', $this->timezone);
+        return $now->format('Y-m-01');
+    }
+
+    private function getTodayDate(): string
+    {
+        return (new DateTimeImmutable('now', $this->timezone))->format('Y-m-d');
+    }
+
+    /** @param \Patylook\Models\OrderInstallment[] $installments */
+    private function calculateTotalAmount(array $installments): Money
+    {
+        $total = 0;
+        foreach ($installments as $installment) {
+            $total += $installment->amount->cents;
+        }
+        return new Money($total);
     }
 
     public function update(Request $request): Response

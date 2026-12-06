@@ -57,6 +57,14 @@ final class MysqlOrderInstallmentRepository extends MysqlRepository implements O
             $conditions[] = 'oi.status = ?';
             $args[] = $filter->status->value;
         }
+        if ($filter->startDate !== null) {
+            $conditions[] = 'oi.due_date >= ?';
+            $args[] = self::dateParam($filter->startDate);
+        }
+        if ($filter->endDate !== null) {
+            $conditions[] = 'oi.due_date <= ?';
+            $args[] = self::dateParam($filter->endDate);
+        }
         $where = $conditions === [] ? '' : 'WHERE ' . implode(' AND ', $conditions) . ' ';
 
         $total = (int) $this->db->scalar('SELECT COUNT(*) ' . self::FROM . $where, $args);

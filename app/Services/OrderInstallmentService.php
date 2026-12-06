@@ -25,10 +25,10 @@ final class OrderInstallmentService implements OrderInstallmentServiceInterface
     ) {
     }
 
-    public function list(int $page, ?int $orderId, string $customer, ?InstallmentStatus $status): Page
+    public function list(int $page, ?int $orderId, string $customer, ?InstallmentStatus $status, ?DateTimeImmutable $startDate = null, ?DateTimeImmutable $endDate = null): Page
     {
         [$page, $params] = Pagination::params($page, '');
-        $result = $this->installments->list(new InstallmentFilter($params, $orderId, $customer, $status));
+        $result = $this->installments->list(new InstallmentFilter($params, $orderId, $customer, $status, $startDate, $endDate));
         return Pagination::page($result->items, $result->total, $page);
     }
 

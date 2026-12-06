@@ -12,7 +12,7 @@ use Patylook\Models\OrderInstallment;
 interface OrderInstallmentServiceInterface
 {
     /** @return Page<OrderInstallment> */
-    public function list(int $page, ?int $orderId, string $customer, ?InstallmentStatus $status): Page;
+    public function list(int $page, ?int $orderId, string $customer, ?InstallmentStatus $status, ?DateTimeImmutable $startDate = null, ?DateTimeImmutable $endDate = null): Page;
 
     /** @throws \Patylook\Exceptions\NotFoundException */
     public function get(int $id): OrderInstallment;

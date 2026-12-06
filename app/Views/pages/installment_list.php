@@ -14,6 +14,8 @@ $status = $page->data['status'];
 <form method="get" action="/installments" class="search">
   <input type="search" name="order" value="<?= e($page->data['order']) ?>" placeholder="Nº do pedido" inputmode="numeric">
   <input type="search" name="customer" value="<?= e($page->data['customer']) ?>" placeholder="Nome do cliente">
+  <input type="date" name="start_date" value="<?= e($page->data['startDate']) ?>">
+  <input type="date" name="end_date" value="<?= e($page->data['endDate']) ?>">
   <select name="status">
     <option value="">Todos os status</option>
     <?php foreach (\Patylook\Models\InstallmentStatus::cases() as $s): ?><option value="<?= e($s->value) ?>" <?= $status === $s->value ? 'selected' : '' ?>><?= e($s->label()) ?></option><?php endforeach ?>
@@ -39,6 +41,13 @@ $status = $page->data['status'];
     </tr>
   <?php endforeach ?>
   </tbody>
+  <tfoot>
+    <tr>
+      <td colspan="6" style="text-align: right; font-weight: bold;">Total:</td>
+      <td class="num" style="font-weight: bold;"><?= e($fmt->money($page->data['totalAmount'])) ?></td>
+      <td></td>
+    </tr>
+  </tfoot>
 </table>
 </div>
 <?= $view->partial('pagination', ['pager' => $page->data['pager']]) ?>
