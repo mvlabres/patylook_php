@@ -10,9 +10,13 @@ use Patylook\Models\InstallmentStatus;
 use Patylook\Models\Money;
 use Patylook\Models\Order;
 use Patylook\Models\OrderInstallment;
+use Patylook\Models\OrderItem;
 use Patylook\Models\OrderStatus;
+use Patylook\Models\PaymentCategory;
+use Patylook\Models\PaymentType;
 use Patylook\Services\PublicOrderService;
 use Patylook\Tests\Fakes\FakeOrders;
+use Patylook\Tests\Fakes\FakePayments;
 
 final class PublicOrderServiceTest extends TestCase
 {
@@ -41,8 +45,32 @@ final class PublicOrderServiceTest extends TestCase
             customerName: 'Maria',
             paymentTypeName: 'Crediário',
             cost: new Money(12000),
+            items: [
+                new OrderItem(productId: 1, quantity: 2, productName: 'Vestido', productSku: 'V1'),
+                new OrderItem(productId: 2, quantity: 1, productName: 'Blusa', productSku: 'B1'),
+            ],
         );
-        $this->service = new PublicOrderService($this->orders);
+        $payments = new FakePayments();
+        $payments->items = [
+            1 => new PaymentType(id: 1, name: 'PIX'),
+            2 => new PaymentType(id: 2, name: 'Crediário', category: PaymentCategory::Credit),
+        ];
+        $this->service = new PublicOrderService($this->orders, $payments);
+    }
+
+    public function testSummaryListsProductNamesAndTheDownPaymentOfACombinedOrder(): void
+    {
+        $single = $this->service->summary($this->service->linkToken(8));
+        $this->assertSame(['Vestido', 'Blusa'], $single->productNames);
+        $this->assertSame(null, $single->downPaymentTypeName);
+        $this->assertSame(null, $single->downPayment);
+
+        $order = $this->orders->items[8];
+        $order->paymentTypeId = 1;
+        $order->secondPaymentTypeId = 2;
+        $order->partialPayment = new Money(10000);
+        $combined = $this->service->summary($this->service->linkToken(8));
+        $this->assertSame(['PIX', 10000, 'Crediário'], [$combined->downPaymentTypeName, $combined->downPayment?->cents, $combined->paymentTypeName]);
     }
 
     public function testLinkTokenIsRandomStableAndOnlyForExistingOrders(): void

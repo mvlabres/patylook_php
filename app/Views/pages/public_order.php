@@ -16,7 +16,11 @@ $o = $page->data['order'];
 
 <dl class="details public-details">
   <div><dt>Cliente</dt><dd><?= e($o->customerName) ?></dd></div>
-  <div><dt>Forma de pagamento</dt><dd><?= e($o->paymentTypeName) ?></dd></div>
+  <?php if ($o->productNames !== []): ?><div><dt><?= count($o->productNames) > 1 ? 'Produtos' : 'Produto' ?></dt><dd><?= e(implode(', ', $o->productNames)) ?></dd></div><?php endif ?>
+  <?php if ($o->downPaymentTypeName !== null): ?>
+  <div><dt>Entrada</dt><dd><?= e($o->downPaymentTypeName) ?><?php if ($o->downPayment !== null): ?> — <?= e($fmt->money($o->downPayment)) ?><?php endif ?></dd></div>
+  <?php endif ?>
+  <div><dt>Forma de pagamento<?= $o->downPaymentTypeName !== null ? ' das parcelas' : '' ?></dt><dd><?= e($o->paymentTypeName) ?></dd></div>
 </dl>
 
 <?php if ($o->installments !== []): ?>
