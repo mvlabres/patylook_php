@@ -13,6 +13,8 @@ final class MainSeller
         public int $id = 0,
         public string $name = '',
         public string $whatsapp = '',
+        /** PIX key that receives the payments; empty when none is registered. */
+        public string $pixKey = '',
     ) {
     }
 

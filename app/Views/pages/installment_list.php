@@ -24,19 +24,19 @@ $status = $page->data['status'];
 </form>
 
 <?php if ($installments !== []): ?>
-<div class="table-wrap">
-<table>
+<div class="table-wrap installments-wrap">
+<table class="installments-table">
   <thead><tr><th>Vencimento</th><th>Pedido</th><th>Cliente</th><th>Parcela</th><th>Status</th><th>Pagamento</th><th class="num">Valor</th><th></th></tr></thead>
   <tbody>
   <?php foreach ($installments as $i): ?>
     <tr>
-      <td><?= e($fmt->date($i->dueDate)) ?></td>
-      <td><a href="/orders/<?= e($i->orderId) ?>">#<?= e($i->orderId) ?></a></td>
-      <td><?= e($i->customerName) ?></td>
-      <td><?= e($i->installmentNumber) ?>/<?= e($i->installmentCount) ?></td>
-      <td><?= $view->partial('status_badge', ['status' => $i->status]) ?></td>
-      <td><?= e($fmt->date($i->payDate)) ?></td>
-      <td class="num"><?= e($fmt->money($i->amount)) ?></td>
+      <td class="c-due" data-label="Vencimento"><?= e($fmt->date($i->dueDate)) ?></td>
+      <td class="c-order" data-label="Pedido"><a href="/orders/<?= e($i->orderId) ?>">#<?= e($i->orderId) ?></a></td>
+      <td class="c-customer"><?= e($i->customerName) ?></td>
+      <td class="c-number" data-label="Parcela"><?= e($i->installmentNumber) ?>/<?= e($i->installmentCount) ?></td>
+      <td class="c-status"><?= $view->partial('status_badge', ['status' => $i->status]) ?></td>
+      <td class="c-paid" data-label="Pagamento"><?= e($fmt->date($i->payDate)) ?></td>
+      <td class="num c-amount" data-label="Valor"><?= e($fmt->money($i->amount)) ?></td>
       <td class="actions"><a href="/installments/<?= e($i->id) ?>">Detalhes</a></td>
     </tr>
   <?php endforeach ?>

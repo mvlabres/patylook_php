@@ -360,6 +360,9 @@ final class HttpFlowTest extends TestCase
         $this->assertContains('Parcelas', $list);
         $this->assertTrue(strpos($list, "/installments/$first\"") < strpos($list, "/installments/$second\"") && strpos($list, "/installments/$second\"") < strpos($list, "/installments/$third\""), 'ordenadas pelo vencimento crescente');
         $this->assertContains("/installments/$third", $this->get('/installments', ['order' => (string) $id, 'customer' => 'mar'])->body(), 'filtro por pedido e cliente');
+        $month = (new \DateTimeImmutable('now'))->format('Y-m-01');
+        $this->assertContains("/installments/$third", $this->get('/installments', ['status' => 'open', 'start_date' => $month, 'end_date' => date('Y-m-d')])->body(), 'status com as datas padrão lista parcelas futuras');
+        $this->assertFalse(str_contains($this->get('/installments', ['status' => 'open', 'start_date' => '2000-01-01', 'end_date' => '2000-01-31'])->body(), "/installments/$third\""), 'período alterado continua valendo');
         $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['order' => '999'])->body());
         $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['customer' => 'zzz'])->body());
         $this->assertContains('Nenhuma parcela encontrada.', $this->get('/installments', ['order' => 'abc'])->body(), 'pedido inválido não lista tudo');
@@ -368,6 +371,18 @@ final class HttpFlowTest extends TestCase
         $this->assertContains('Maria', $detail);
         $this->assertFalse(str_contains($detail, 'value="overdue"'), 'atrasado não é opção da combo');
         $this->assertSame(404, $this->get('/installments/9999')->status());
+
+        // The detail shows every installment of the order, and the next one stays locked until the first is paid.
+        foreach ([$first, $second, $third] as $other) {
+            $this->assertContains("/installments/$other", $this->get("/installments/$second")->body(), 'todas as parcelas do pedido na tela');
+        }
+        $this->assertFalse(str_contains($detail, 'disabled>Salvar'), 'primeira parcela liberada');
+        $lockedDetail = $this->get("/installments/$second")->body();
+        $this->assertContains('só pode ser paga depois da parcela 1/3', $lockedDetail);
+        $this->assertContains('name="amount"', $lockedDetail);
+        $this->assertContains('disabled>Salvar', $lockedDetail, 'botão bloqueado');
+        $this->assertSame(422, $this->submit("/installments/$second", "/installments/$second", ['status' => 'paid', 'pay_date' => '2026-11-20'])->status(), 'segunda parcela não é paga antes da primeira');
+        $this->assertSame('open', $this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $second"));
 
         $form = ['status' => 'paid', 'pay_date' => ''];
         $this->assertSame(422, $this->submit("/installments/$first", "/installments/$first", $form)->status(), 'pagar exige a data');
@@ -388,6 +403,61 @@ final class HttpFlowTest extends TestCase
         $this->assertSame(['overdue', 'open'], [$this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $second"), $this->scalar("SELECT status FROM `$db`.order_installment WHERE id = $third")]);
         $this->assertContains('Atrasado', $this->get("/orders/$id")->body());
         $this->assertSame(0, $this->container->get(OrderInstallmentServiceInterface::class)->markOverdue(), 'rodar de novo não muda nada');
+        // Paying the second for a different amount re-splits the balance over the third.
+        $this->submit("/installments/$first", "/installments/$first", ['status' => 'paid', 'pay_date' => '2026-11-20']);
+        $total = (int) round(100 * (float) $this->scalar("SELECT SUM(amount) FROM `$db`.order_installment WHERE order_id = $id"));
+        $paidFirst = (int) round(100 * (float) $this->scalar("SELECT amount FROM `$db`.order_installment WHERE id = $first"));
+        $this->submit("/installments/$second", "/installments/$second", ['status' => 'paid', 'pay_date' => '2026-11-21', 'amount' => '10,00']);
+        $this->assertSame('10.00', $this->scalar("SELECT amount FROM `$db`.order_installment WHERE id = $second"), 'valor pago gravado');
+        $this->assertSame(sprintf('%.2f', ($total - $paidFirst - 1000) / 100), $this->scalar("SELECT amount FROM `$db`.order_installment WHERE id = $third"), 'saldo devedor na parcela restante');
+        $this->assertSame(422, $this->submit("/installments/$third", "/installments/$third", ['status' => 'paid', 'pay_date' => '2026-11-21', 'amount' => 'abc'])->status(), 'valor inválido');
+
+        // Paid installments by payment date: the order cost (120,00 of 173,50) and gain percentages applied to each amount paid (57,84 and 10,00).
+        $paid = $this->get('/installments/paid', ['start_date' => '2026-11-20', 'end_date' => '2026-11-21'])->body();
+        $this->assertContains("#$id", $paid);
+        $this->assertContains('Parcelas pagas', $paid);
+        foreach (['R$ 57,84', 'R$ 40,00', 'R$ 17,84', 'R$ 10,00', 'R$ 6,92', 'R$ 3,08'] as $value) {
+            $this->assertContains($value, $paid, "valor $value (pago, custo ou ganho de cada parcela)");
+        }
+        foreach (['R$ 67,84', 'R$ 46,92', 'R$ 20,92'] as $value) {
+            $this->assertContains($value, $paid, "somatório $value");
+        }
+        $this->assertFalse(str_contains($paid, "/installments/$third\""), 'parcela em aberto fora da lista');
+        $this->assertContains('Nenhuma parcela paga no período.', $this->get('/installments/paid', ['start_date' => '2000-01-01', 'end_date' => '2000-01-02'])->body());
+        $this->assertSame(200, $this->get('/installments/paid')->status(), 'sem filtro: mês atual');
+
+        // The customer's page: opened with the secret link and no session, read only, and nothing else of the system with it.
+        $this->assertSame(1, preg_match('#/pedido/([0-9a-f]{32})#', $this->get("/orders/$id")->body(), $link), 'link do cliente na tela do pedido');
+        $token = $link[1];
+        $this->assertSame($token, (string) $this->scalar("SELECT public_token FROM `$db`.orders WHERE id = $id"), 'token gravado');
+        $this->assertSame(1, preg_match('#/pedido/' . $token . '#', $this->get("/orders/$id")->body()), 'sempre o mesmo link');
+        $session = $this->cookies;
+        $this->cookies = [];
+        $customer = $this->get("/pedido/$token");
+        $body = $customer->body();
+        $this->assertSame(200, $customer->status());
+        $this->assertContains("Pedido #$id", $body);
+        $this->assertContains('Maria', $body);
+        $this->assertContains('Total das parcelas', $body);
+        $this->assertContains('Acréscimo crediário', $body);
+        $this->assertContains('R$ 173,50', $body, 'total do pedido');
+        $this->assertContains('R$ 57,84', $body, 'valor atual da parcela paga');
+        $this->assertContains('21/11/2026', $body, 'data do pagamento');
+        foreach (['/logout', 'csrf_token', '<form', 'Custo', 'Ganho', 'Observações', '/orders', '/installments', '/products'] as $internal) {
+            $this->assertFalse(str_contains($body, $internal), "a página do cliente não pode ter $internal");
+        }
+        $this->assertSame('no-store', $customer->headers()['Cache-Control'] ?? '');
+        $this->assertContains('noindex', $customer->headers()['X-Robots-Tag'] ?? '');
+        $this->assertSame('no-referrer', $customer->headers()['Referrer-Policy'] ?? '');
+
+        $wrong = [str_repeat('a', 32), strtoupper($token), $token . '0', substr($token, 0, 31), (string) $id, 'abc', "$token%20", '..%2Forders%2F' . $id];
+        foreach ($wrong as $bad) {
+            $this->assertSame(404, $this->get('/pedido/' . $bad)->status(), "token inválido $bad");
+        }
+        $this->assertTrue($this->post("/pedido/$token", [])->status() !== 200, 'só leitura: nenhum POST');
+        $this->assertSame([303, '/login'], [$this->get("/orders/$id")->status(), $this->location($this->get("/orders/$id"))], 'sem o link, o pedido continua atrás do login');
+        $this->assertSame(303, $this->get('/installments')->status());
+        $this->cookies = $session;
 
         $this->assertSame('90.00', $this->scalar("SELECT unit_price FROM `$db`.order_item WHERE order_id = $id"));
         $this->assertSame('60.00', $this->scalar("SELECT unit_cost FROM `$db`.order_item WHERE order_id = $id"));

@@ -45,6 +45,10 @@ final class Order
         public string $paymentTypeName = '',
         /** Sum of quantity x unit cost of the items, as snapshotted at creation. */
         public Money $cost = new Money(0),
+        /** Second payment type ID for combined payments (null for single payment). */
+        public ?int $secondPaymentTypeId = null,
+        /** Amount paid with the first payment type in a combined payment (null for single payment). */
+        public ?Money $partialPayment = null,
     ) {
     }
 
@@ -54,13 +58,30 @@ final class Order
         return $this->total->minus($this->cost);
     }
 
-    /** The value of each installment but the first: the final total (after discount and surcharge) split evenly, rounded down to the cent. */
+    /** Whether the order is paid in installments (a credit payment, alone or as the second half of a combined one). */
+    public function isCredit(): bool
+    {
+        return $this->installments !== null;
+    }
+
+    public function isCombined(): bool
+    {
+        return $this->secondPaymentTypeId !== null;
+    }
+
+    /** What the installments split: the final total, less the down payment of a combined payment. */
+    public function financedAmount(): Money
+    {
+        return $this->partialPayment === null ? $this->total : $this->total->minus($this->partialPayment);
+    }
+
+    /** The value of each installment but the first: the financed amount (after discount and surcharge) split evenly, rounded down to the cent. */
     public function installmentValue(): ?Money
     {
         if ($this->installments === null || $this->installments < 1) {
             return null;
         }
-        return new Money(intdiv($this->total->cents, $this->installments));
+        return new Money(intdiv($this->financedAmount()->cents, $this->installments));
     }
 
     /**
@@ -74,8 +95,9 @@ final class Order
         if ($this->installments === null || $this->dueDay === null) {
             return;
         }
-        $base = intdiv($this->total->cents, $this->installments);
-        $leftover = $this->total->cents - $base * $this->installments;
+        $financed = $this->financedAmount()->cents;
+        $base = intdiv($financed, $this->installments);
+        $leftover = $financed - $base * $this->installments;
         $firstOfMonth = $orderDate->setTime(0, 0)->modify('first day of this month');
         for ($n = 1; $n <= $this->installments; $n++) {
             $month = $firstOfMonth->modify(sprintf('+%d months', $n));
@@ -118,6 +140,17 @@ final class Order
         if ($this->paymentTypeId <= 0) {
             $v->add('payment_type_id', 'Forma de pagamento é obrigatória');
         }
+        if ($this->isCombined()) {
+            if ($this->secondPaymentTypeId <= 0 || $this->secondPaymentTypeId === $this->paymentTypeId) {
+                $v->add('second_payment_type_id', 'Informe uma segunda forma de pagamento diferente da primeira');
+            }
+            if ($this->partialPayment === null || $this->partialPayment->cents <= 0) {
+                $v->add('partial_payment', 'Informe o valor de entrada');
+            }
+        } else {
+            $this->secondPaymentTypeId = null;
+            $this->partialPayment = null;
+        }
         Rules::optionalText($v, 'notes', 'Observações', $this->notes, self::MAX_NOTES);
         if ($this->items === []) {
             $v->add('items', 'Adicione ao menos um produto');
@@ -138,10 +171,22 @@ final class Order
             $seen[$it->productId] = true;
             $subtotal = $subtotal->plus($it->total());
         }
-        $addition = $subtotal->percent($surcharge);
+        // In a combined payment the surcharge applies only over what the down payment leaves over.
+        $surchargeBase = $subtotal;
+        if ($this->partialPayment !== null) {
+            $surchargeBase = $subtotal->minus($this->partialPayment);
+            if ($surchargeBase->isNegative()) {
+                $surchargeBase = Money::zero();
+            }
+        }
+        $addition = $surchargeBase->percent($surcharge);
         $beforeDiscount = $subtotal->plus($addition);
         if ($this->discount->isNegative() || $this->discount->cents > $beforeDiscount->cents) {
             $v->add('discount', 'Desconto deve estar entre zero e o valor final com acréscimo (' . $beforeDiscount . ')');
+        }
+        if ($this->partialPayment !== null && $this->partialPayment->cents > 0
+            && $beforeDiscount->minus($this->discount)->cents <= $this->partialPayment->cents) {
+            $v->add('partial_payment', 'O valor de entrada deve ser menor que o total do pedido');
         }
         $v->throwIfAny();
 

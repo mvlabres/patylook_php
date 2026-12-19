@@ -18,6 +18,9 @@ final readonly class OrderDraft
         public array $rows = [],
         public string $installments = '',
         public string $dueDay = '',
+        public string $paymentMode = 'single',
+        public int $secondPaymentTypeId = 0,
+        public string $partialPayment = '',
     ) {
     }
 }

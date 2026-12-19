@@ -35,6 +35,10 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+/* Hidden by default for installment fields */
+.installment-field-hidden { display: none !important; }
+.installment-field-visible { display: block !important; }
+
 body {
   margin: 0;
   font-family: var(--font);
@@ -126,7 +130,7 @@ form.inline { display: inline; }
 
 /* Forms */
 .form { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.35rem; max-width: 720px; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0 1rem; }
 .field { margin-bottom: 1rem; display: flex; flex-direction: column; }
 .field label { font-weight: 600; margin-bottom: .3rem; font-size: .85rem; color: var(--gold-light); }
 input[type=text], input[type=search], input[type=password], input[type=email], input[type=tel],
@@ -164,6 +168,8 @@ tfoot th { text-transform: none; letter-spacing: 0; font-size: .85rem; }
 tfoot td.gain { color: var(--success); }
 tfoot td.gain.loss { color: var(--danger); }
 tr.inactive td { color: var(--muted); }
+tr.current td { background: rgba(212, 175, 106, .08); }
+td.changed { color: var(--gold-light); font-style: italic; }
 td.actions { white-space: nowrap; text-align: right; }
 td.actions > * + * { margin-left: .75rem; }
 
@@ -221,7 +227,10 @@ td.actions > * + * { margin-left: .75rem; }
 
 @media (max-width: 640px) {
   .container { padding: 1rem; }
-  .search { flex-wrap: wrap; }
+  .search { flex-wrap: wrap; gap: .6rem .5rem; }
+  /* Text, select and button take a row each; "De [data] até [data]" stays together on one. */
+  .search input:not([type="date"]), .search select, .search .btn { flex: 1 1 100%; min-width: 0; }
+  .search input[type="date"] { flex: 1 1 0; min-width: 0; padding-inline: .5rem; font-size: .9rem; }
 }
 
 /* Phones and small tablets: the menu becomes a drawer opened by a menu button. */
@@ -385,3 +394,202 @@ input[type=file]::file-selector-button { margin-right: .75rem; padding: .3rem .8
 .error-indicator { display: inline-flex; align-items: center; padding: .4rem .8rem; border-radius: 8px; background: rgba(239, 125, 115, .12); color: var(--danger); font-size: .9rem; font-weight: 600; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Order form steps progress */
+#order-form { margin-inline: auto; }
+.order-steps {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 0 2rem; padding-bottom: 2rem; border-bottom: 2px solid var(--border);
+}
+.step {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  flex: 1; cursor: pointer; opacity: 0.5; transition: opacity 0.3s ease;
+}
+.step.active {
+  opacity: 1;
+}
+.step-number {
+  width: 40px; height: 40px; border-radius: 50%; background: rgba(212, 175, 106, .15);
+  border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+  font-weight: 600; color: var(--gold); margin-bottom: 0.5rem; font-size: 1.1rem;
+}
+.step.active .step-number {
+  background: var(--gold-gradient); border-color: #e0bb78; color: var(--on-gold);
+}
+.step-label {
+  font-size: 0.9rem; color: var(--muted); text-align: center;
+}
+.step.active .step-label {
+  color: var(--gold-light); font-weight: 500;
+}
+.step-line {
+  flex: 1; height: 2px; background: var(--border); margin: 0 1rem;
+}
+.step:last-child .step-line {
+  display: none;
+}
+
+/* Summary sections */
+.summary-section {
+  background: rgba(212, 175, 106, .04); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1rem 1.25rem; margin-bottom: 1.25rem;
+}
+.summary-section h3 {
+  margin: 0 0 1rem; font-size: 1rem; font-weight: 600;
+  color: var(--gold-light); border-bottom: 1px solid var(--border); padding-bottom: 0.75rem;
+}
+
+/* Order step content */
+.order-step-content {
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.payment-section {
+  background: rgba(212, 175, 106, .04); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1rem 1.25rem; margin-bottom: 1.25rem;
+}
+.payment-section h3 {
+  margin: 0 0 1rem; font-size: 1rem; font-weight: 600;
+  color: var(--gold-light); border-bottom: 1px solid var(--border); padding-bottom: 0.75rem;
+}
+
+/* Payment mode toggle pills - below customer field */
+.payment-mode-section {
+  margin: 1rem 0 1.5rem; padding: 0;
+}
+.toggle-pills {
+  display: flex; gap: 0.75rem; width: 100%;
+}
+.toggle-pill {
+  flex: 1; padding: 0.75rem 1.2rem; border: 1px solid var(--border);
+  border-radius: 999px; background: rgba(255, 255, 255, .02);
+  color: var(--muted); font: inherit; font-weight: 500; font-size: .95rem;
+  cursor: pointer; transition: all 0.2s ease;
+  white-space: nowrap; text-align: center;
+}
+.toggle-pill:hover {
+  border-color: var(--border-strong); color: var(--gold-light);
+  background: rgba(212, 175, 106, .08);
+}
+.toggle-pill.active {
+  background: var(--gold-gradient); border-color: #e0bb78;
+  color: var(--on-gold); font-weight: 600;
+}
+
+/* Order form on phones: nothing may be wider than the screen. */
+#order-form { min-width: 0; box-sizing: border-box; }
+#order-form .form-actions { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  #order-form { padding: 1rem; }
+  .toggle-pills { flex-direction: column; gap: .5rem; }
+  .toggle-pill { padding: .7rem 1rem; white-space: normal; }
+  .payment-section { padding: .85rem; }
+  .order-steps { margin-bottom: 1.25rem; padding-bottom: 1.25rem; }
+  .step-number { width: 34px; height: 34px; font-size: 1rem; }
+  .step-label { font-size: .8rem; }
+  .step-line { margin: 0 .35rem; }
+  #order-form .form-actions .btn { flex: 1 1 auto; text-align: center; }
+  #order-form .totals { max-width: none; }
+}
+
+/* Installments on phones: each row becomes a card, so the whole list fits the screen without scrolling. */
+@media (max-width: 720px) {
+  .installments-table, .installments-table tbody, .installments-table tfoot, .plan-table, .plan-table tbody { display: block; }
+  .installments-table thead, .plan-table thead { display: none; }
+  .installments-wrap { overflow-x: visible; background: none; border: 0; }
+  .installments-table tbody tr {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .55rem .5rem; align-items: start;
+    grid-template-areas: "customer customer status" "number amount due" "order paid actions";
+    margin-bottom: .75rem; padding: .8rem .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .installments-table td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+  .installments-table td::before { content: attr(data-label); display: block; font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin-bottom: .1rem; }
+  .installments-table td.num { white-space: normal; text-align: left; }
+  .installments-table .c-customer { grid-area: customer; font-weight: 600; color: var(--gold-light); }
+  .installments-table .c-status { grid-area: status; text-align: right; }
+  .installments-table .c-number { grid-area: number; }
+  .installments-table .c-amount { grid-area: amount; font-weight: 600; }
+  .installments-table .c-due { grid-area: due; }
+  .installments-table .c-order { grid-area: order; }
+  .installments-table .c-paid { grid-area: paid; }
+  .installments-table td.actions { grid-area: actions; align-self: end; text-align: right; white-space: normal; }
+  .installments-table tbody tr:hover td { background: none; }
+  .installments-table tfoot tr { display: flex; justify-content: space-between; gap: 1rem; padding: .8rem .9rem; background: rgba(212, 175, 106, .10); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+  .installments-table tfoot td { display: block; padding: 0; border: 0; background: none; }
+  .installments-table tfoot td:empty { display: none; }
+  .installments-table tfoot td[colspan] { text-align: left !important; }
+
+  /* Installment detail: the plan of the order, one card per installment (Parcela, Valor and Vencimento inline). */
+  .plan-table tbody tr {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .55rem .5rem; align-items: start;
+    grid-template-areas: "number amount due" "status paid paid";
+    margin-bottom: .6rem; padding: .75rem .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .plan-table tbody tr.current { border-color: var(--gold); background: rgba(212, 175, 106, .08); }
+  .plan-table td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; background: none !important; }
+  .plan-table td::before { content: attr(data-label); display: block; font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin-bottom: .1rem; }
+  .plan-table td.num { white-space: normal; text-align: left; }
+  .plan-table .c-number { grid-area: number; }
+  .plan-table .c-amount { grid-area: amount; font-weight: 600; }
+  .plan-table .c-due { grid-area: due; }
+  .plan-table .c-status { grid-area: status; }
+  .plan-table .c-paid { grid-area: paid; }
+
+  /* Installment detail header: title and "Voltar" on one line, then the summary in fixed rows. */
+  .installment-head { flex-wrap: nowrap; gap: .6rem; }
+  .installment-head h1 { font-size: 1.05rem; min-width: 0; }
+  .installment-head .btn { flex: none; padding: .4rem .85rem; font-size: .85rem; }
+  .installment-details {
+    grid-template-columns: 1fr 1fr 1fr; gap: .7rem .5rem;
+    grid-template-areas: "order order order" "customer customer customer" "number amount due" "paid paid status";
+  }
+  .installment-details > div { min-width: 0; }
+  .installment-details .d-order { grid-area: order; }
+  .installment-details .d-customer { grid-area: customer; }
+  .installment-details .d-number { grid-area: number; }
+  .installment-details .d-amount { grid-area: amount; }
+  .installment-details .d-due { grid-area: due; }
+  .installment-details .d-paid { grid-area: paid; text-align: left; }
+  .installment-details .d-status { grid-area: status; justify-self: end; text-align: left; }
+}
+
+/* Paid installments on phones: Parcela, Pagamento and Valor inline, then cost and gain. */
+@media (max-width: 720px) {
+  .paid-table tbody tr {
+    grid-template-areas: "customer customer order" "number paid amount" "cost gain gain";
+  }
+  .paid-table .c-cost { grid-area: cost; }
+  .paid-table .c-gain { grid-area: gain; }
+  .paid-table tfoot tr { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .5rem; }
+  .paid-table tfoot th { grid-column: 1 / -1; display: block; padding: 0; border: 0; background: none; }
+  .paid-table tfoot td.c-gain { text-align: left; }
+}
+
+/* Paid installments summary on phones: Valor, Custo and Ganho each on their own line, label left and value right. */
+@media (max-width: 720px) {
+  .paid-table tfoot tr { grid-template-columns: 1fr; gap: .4rem; }
+  .paid-table tfoot td { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .35rem 0 0; border-top: 1px solid rgba(201, 162, 92, .25); }
+  .paid-table tfoot td::before { margin: 0; font-size: .75rem; }
+  .paid-table tfoot td.c-gain, .paid-table tfoot td.num { text-align: right; }
+}
+
+/* The footer cells share the body cells' classes (and so their grid-area): put them back in the normal flow. */
+@media (max-width: 720px) {
+  .paid-table tfoot td[class] { grid-area: auto; }
+  .paid-table tfoot th { grid-area: auto; grid-column: 1 / -1; }
+}
+
+/* Customer link on the order page. */
+.share-link { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+.share-link input { flex: 1 1 18rem; min-width: 0; }
+
+/* Public order page on phones: Parcela, Vencimento and Valor inline, then Status and Pagamento. */
+@media (max-width: 720px) {
+  .public-table tbody tr { grid-template-areas: "number due amount" "status paid paid"; }
+  .public-table tfoot tr { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+  .public-table tfoot th { display: block; padding: 0; border: 0; background: none; }
+  .public-table tfoot td[class] { grid-area: auto; }
+}

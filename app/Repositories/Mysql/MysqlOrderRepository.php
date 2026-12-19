@@ -26,10 +26,11 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
     private const COST = '(SELECT COALESCE(SUM(oi.quantity * oi.unit_cost), 0) FROM order_item oi WHERE oi.order_id = o.id)';
 
     private const SELECT = "SELECT o.id, o.user_id, o.customer_id, o.payment_type_id, o.status, o.subtotal, o.discount, "
-        . "o.payment_addition, o.total, COALESCE(o.notes, '') AS notes, o.installments, o.created_at, u.name AS user_name, "
-        . 'c.name AS customer_name, pt.name AS payment_type_name, ' . self::COST . ' AS cost '
+        . "o.payment_addition, o.total, COALESCE(o.notes, '') AS notes, o.installments, o.second_payment_type_id, o.partial_payment, o.created_at, u.name AS user_name, "
+        . "c.name AS customer_name, CONCAT_WS(' + ', pt.name, pt2.name) AS payment_type_name, " . self::COST . ' AS cost '
         . 'FROM orders o JOIN `user` u ON u.id = o.user_id JOIN customer c ON c.id = o.customer_id '
-        . 'JOIN payment_type pt ON pt.id = o.payment_type_id ';
+        . 'JOIN payment_type pt ON pt.id = o.payment_type_id '
+        . 'LEFT JOIN payment_type pt2 ON pt2.id = o.second_payment_type_id ';
 
     /** @param array<string, mixed> $row */
     private function hydrate(array $row): Order
@@ -46,6 +47,8 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
             total: self::money($row['total']),
             notes: (string) $row['notes'],
             installments: $row['installments'] === null ? null : (int) $row['installments'],
+            secondPaymentTypeId: $row['second_payment_type_id'] === null ? null : (int) $row['second_payment_type_id'],
+            partialPayment: $row['partial_payment'] === null ? null : self::money($row['partial_payment']),
             createdAt: $this->timestamp($row['created_at']),
             userName: (string) $row['user_name'],
             customerName: (string) $row['customer_name'],
@@ -57,12 +60,13 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
     public function create(Order $order): void
     {
         $this->db->execute(
-            'INSERT INTO orders (user_id, customer_id, payment_type_id, status, subtotal, discount, payment_addition, total, notes, installments) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO orders (user_id, customer_id, payment_type_id, status, subtotal, discount, payment_addition, total, notes, installments, second_payment_type_id, partial_payment) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $order->userId, $order->customerId, $order->paymentTypeId, $order->status->value,
                 $order->subtotal->decimal(), $order->discount->decimal(), $order->paymentAddition->decimal(),
                 $order->total->decimal(), self::nullString($order->notes), $order->installments,
+                $order->secondPaymentTypeId, $order->partialPayment?->decimal(),
             ],
         );
         $order->id = $this->db->lastInsertId();
@@ -196,6 +200,23 @@ final class MysqlOrderRepository extends MysqlRepository implements OrderReposit
             [$since->format('Y-m-d H:i:s'), $until->format('Y-m-d H:i:s'), $limit]
         );
         return array_map($this->hydrate(...), $rows);
+    }
+
+    public function publicToken(int $orderId): ?string
+    {
+        $token = $this->db->scalar('SELECT public_token FROM orders WHERE id = ?', [$orderId]);
+        return is_string($token) && $token !== '' ? $token : null;
+    }
+
+    public function assignPublicToken(int $orderId, string $token): void
+    {
+        $this->db->execute('UPDATE orders SET public_token = ? WHERE id = ? AND public_token IS NULL', [$token, $orderId]);
+    }
+
+    public function findIdByPublicToken(string $token): ?int
+    {
+        $id = $this->db->scalar('SELECT id FROM orders WHERE public_token = ?', [$token]);
+        return $id === null || $id === false ? null : (int) $id;
     }
 
     public function updateStatus(int $id, OrderStatus $from, OrderStatus $to): void

@@ -13,6 +13,7 @@ use Patylook\Controllers\PricebookController;
 use Patylook\Controllers\ProductCategoryController;
 use Patylook\Controllers\ProductController;
 use Patylook\Controllers\ProductImageController;
+use Patylook\Controllers\PublicOrderController;
 use Patylook\Controllers\UserController;
 use Patylook\Core\Router;
 use Patylook\Middleware\LimitBody;
@@ -32,6 +33,9 @@ return static function (Router $router): void {
     // Public showcase: no menu, no management actions, and its own image route (active products only).
     $router->get('/mostruario', [ProductImageController::class, 'publicShowcase']);
     $router->get('/mostruario/imagens/{folder}/{file}', [ProductImageController::class, 'servePublic']);
+
+    // A customer's own order, by the secret link (random token): read only, nothing else of the system is reachable from it.
+    $router->get('/pedido/{token}', [PublicOrderController::class, 'show']);
 
     // Uploads: the body size is capped before anything reads it.
     $router->group([LimitBody::class, RequireAuth::class], static function (Router $r): void {
@@ -93,6 +97,7 @@ return static function (Router $router): void {
         $r->get('/orders/{id}/whatsapp', [OrderController::class, 'share']);
 
         $r->get('/installments', [InstallmentController::class, 'index']);
+        $r->get('/installments/paid', [InstallmentController::class, 'paid']);
         $r->get('/installments/{id}', [InstallmentController::class, 'show']);
         $r->post('/installments/{id}', [InstallmentController::class, 'update']);
 

@@ -8,6 +8,7 @@
 $o = $page->data['order'];
 use Patylook\Models\OrderStatus;
 $view->script('/static/js/order_whatsapp.js');
+$view->script('/static/js/order-link.js');
 ?>
 <div class="section-head">
   <div>
@@ -83,6 +84,14 @@ $view->script('/static/js/order_whatsapp.js');
   <div><dt>Desconto no pedido</dt><dd><?= e($fmt->money($o->discount)) ?></dd></div>
   <div class="grand"><dt>Total</dt><dd><?= e($fmt->money($o->total)) ?></dd></div>
 </dl>
+
+<h2>Link para o cliente</h2>
+<p class="muted">O cliente vê o resumo e as parcelas deste pedido, sem login, por este link. Só envie para ele.</p>
+<div class="share-link">
+  <input type="text" id="public-link" readonly value="<?= e($page->data['publicPath']) ?>" data-path="<?= e($page->data['publicPath']) ?>" aria-label="Link do pedido para o cliente">
+  <button type="button" class="btn" data-copy-link="public-link">Copiar</button>
+  <a class="btn" href="<?= e($page->data['publicPath']) ?>" target="_blank" rel="noopener noreferrer">Abrir</a>
+</div>
 
 <?php if ($o->notes !== ''): ?><h2>Observações</h2><p class="notes"><?= e($o->notes) ?></p><?php endif ?>
 

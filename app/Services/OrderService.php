@@ -65,6 +65,8 @@ final class OrderService implements OrderServiceInterface
             notes: $input->notes,
             installments: $input->installments,
             dueDay: $input->dueDay,
+            secondPaymentTypeId: $input->secondPaymentTypeId,
+            partialPayment: $input->partialPayment,
         );
         $order->normalize();
 
@@ -81,10 +83,26 @@ final class OrderService implements OrderServiceInterface
         $credit = false;
         try {
             $payment = $this->payments->findById($input->paymentTypeId);
-            $surcharge = $payment->surchargePercent;
-            $credit = $payment->category === PaymentCategory::Credit;
+            // In a combined payment the down payment carries no surcharge: only the credit side does, below.
+            if (!$order->isCombined()) {
+                $surcharge = $payment->surchargePercent;
+                $credit = $payment->category === PaymentCategory::Credit;
+            }
         } catch (NotFoundException) {
             $v->add('payment_type_id', 'Forma de pagamento não encontrada');
+        }
+
+        if ($order->isCombined()) {
+            try {
+                $second = $this->payments->findById($order->secondPaymentTypeId ?? 0);
+                if ($second->category !== PaymentCategory::Credit) {
+                    $v->add('second_payment_type_id', 'A segunda forma de pagamento deve ser de crediário');
+                }
+                $surcharge = $second->surchargePercent;
+                $credit = $second->category === PaymentCategory::Credit;
+            } catch (NotFoundException) {
+                $v->add('second_payment_type_id', 'Segunda forma de pagamento não encontrada');
+            }
         }
 
         $today = $this->clock->now()->setTime(0, 0);

@@ -7,9 +7,12 @@ namespace Patylook\Repositories\Mysql;
 use DateTimeImmutable;
 use Patylook\Contracts\OrderInstallmentRepositoryInterface;
 use Patylook\Dto\InstallmentFilter;
+use Patylook\Dto\ListParams;
 use Patylook\Dto\ListResult;
+use Patylook\Dto\PaidInstallment;
 use Patylook\Exceptions\NotFoundException;
 use Patylook\Models\InstallmentStatus;
+use Patylook\Models\Money;
 use Patylook\Models\OrderInstallment;
 use Patylook\Models\OrderStatus;
 
@@ -17,10 +20,18 @@ final class MysqlOrderInstallmentRepository extends MysqlRepository implements O
 {
     private const FROM = 'FROM order_installment oi JOIN orders o ON o.id = oi.order_id JOIN customer c ON c.id = o.customer_id ';
 
-    private const SELECT = 'SELECT oi.id, oi.order_id, oi.installment_number, oi.due_date, oi.amount, oi.status, oi.pay_date, oi.created_at, '
+    private const COLUMNS = 'oi.id, oi.order_id, oi.installment_number, oi.due_date, oi.amount, oi.status, oi.pay_date, oi.created_at, '
         . 'o.customer_id, o.status AS order_status, c.name AS customer_name, '
-        . '(SELECT COUNT(*) FROM order_installment x WHERE x.order_id = oi.order_id) AS installment_count '
+        . '(SELECT COUNT(*) FROM order_installment x WHERE x.order_id = oi.order_id) AS installment_count';
+
+    private const SELECT = 'SELECT ' . self::COLUMNS . ' ' . self::FROM;
+
+    /** Adds the order's final total and its cost (quantity x the unit cost snapshotted on each item). */
+    private const SELECT_PAID = 'SELECT ' . self::COLUMNS . ', o.total AS order_total, '
+        . '(SELECT COALESCE(SUM(i.quantity * i.unit_cost), 0) FROM order_item i WHERE i.order_id = oi.order_id) AS order_cost '
         . self::FROM;
+
+    private const PAID_ORDER = 'ORDER BY oi.pay_date DESC, oi.order_id DESC, oi.installment_number ASC';
 
     /** @param array<string, mixed> $row */
     private function hydrate(array $row): OrderInstallment
@@ -51,7 +62,7 @@ final class MysqlOrderInstallmentRepository extends MysqlRepository implements O
         }
         if ($filter->customer !== '') {
             $conditions[] = 'c.name LIKE ?';
-            $args[] = self::likePattern($filter->customer);
+            $args[] = self::prefixPattern($filter->customer);
         }
         if ($filter->status !== null) {
             $conditions[] = 'oi.status = ?';
@@ -75,6 +86,42 @@ final class MysqlOrderInstallmentRepository extends MysqlRepository implements O
         return new ListResult(array_map($this->hydrate(...), $rows), $total);
     }
 
+    /** @return array{0: string, 1: list<string>} */
+    private function paidWhere(?DateTimeImmutable $from, ?DateTimeImmutable $to): array
+    {
+        $conditions = ["oi.status = 'paid'"];
+        $args = [];
+        if ($from !== null) {
+            $conditions[] = 'oi.pay_date >= ?';
+            $args[] = self::dateParam($from);
+        }
+        if ($to !== null) {
+            $conditions[] = 'oi.pay_date <= ?';
+            $args[] = self::dateParam($to);
+        }
+        return ['WHERE ' . implode(' AND ', $conditions) . ' ', $args];
+    }
+
+    /** @param array<string, mixed> $row */
+    private function hydratePaid(array $row): PaidInstallment
+    {
+        return new PaidInstallment($this->hydrate($row), self::money($row['order_cost']), self::money($row['order_total']));
+    }
+
+    public function listPaid(ListParams $params, ?DateTimeImmutable $from, ?DateTimeImmutable $to): ListResult
+    {
+        [$where, $args] = $this->paidWhere($from, $to);
+        $total = (int) $this->db->scalar('SELECT COUNT(*) ' . self::FROM . $where, $args);
+        $rows = $this->db->select(self::SELECT_PAID . $where . self::PAID_ORDER . ' LIMIT ? OFFSET ?', [...$args, $params->limit, $params->offset]);
+        return new ListResult(array_map($this->hydratePaid(...), $rows), $total);
+    }
+
+    public function allPaid(?DateTimeImmutable $from, ?DateTimeImmutable $to): array
+    {
+        [$where, $args] = $this->paidWhere($from, $to);
+        return array_map($this->hydratePaid(...), $this->db->select(self::SELECT_PAID . $where . self::PAID_ORDER, $args));
+    }
+
     public function findById(int $id): OrderInstallment
     {
         $row = $this->db->selectOne(self::SELECT . 'WHERE oi.id = ?', [$id]);
@@ -82,6 +129,17 @@ final class MysqlOrderInstallmentRepository extends MysqlRepository implements O
             throw new NotFoundException();
         }
         return $this->hydrate($row);
+    }
+
+    public function findByOrder(int $orderId): array
+    {
+        $rows = $this->db->select(self::SELECT . 'WHERE oi.order_id = ? ORDER BY oi.installment_number', [$orderId]);
+        return array_map($this->hydrate(...), $rows);
+    }
+
+    public function updateAmount(int $id, Money $amount): void
+    {
+        $this->db->execute('UPDATE order_installment SET amount = ? WHERE id = ?', [$amount->decimal(), $id]);
     }
 
     public function updateStatus(int $id, InstallmentStatus $status, ?DateTimeImmutable $payDate): void

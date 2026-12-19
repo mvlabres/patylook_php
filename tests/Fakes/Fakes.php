@@ -26,6 +26,7 @@ use Patylook\Dto\ListResult;
 use Patylook\Dto\OrderFilter;
 use Patylook\Dto\OrderSummary;
 use Patylook\Dto\OrderTotals;
+use Patylook\Dto\PaidInstallment;
 use Patylook\Dto\ProductTotals;
 use Patylook\Dto\StoredFile;
 use Patylook\Exceptions\ConflictException;
@@ -506,6 +507,25 @@ final class FakeOrders implements OrderRepositoryInterface, Snapshottable
         return array_reverse($orders);
     }
 
+    /** @var array<int, string> order id => public token */
+    public array $tokens = [];
+
+    public function publicToken(int $orderId): ?string
+    {
+        return $this->tokens[$orderId] ?? null;
+    }
+
+    public function assignPublicToken(int $orderId, string $token): void
+    {
+        $this->tokens[$orderId] ??= $token;
+    }
+
+    public function findIdByPublicToken(string $token): ?int
+    {
+        $id = array_search($token, $this->tokens, true);
+        return $id === false ? null : $id;
+    }
+
     public function updateStatus(int $id, OrderStatus $from, OrderStatus $to): void
     {
         if ($this->items[$id]->status !== $from) {
@@ -552,6 +572,42 @@ final class FakeInstallments implements OrderInstallmentRepositoryInterface, Sna
     public function findById(int $id): OrderInstallment
     {
         return $this->items[$id] ?? throw new NotFoundException();
+    }
+
+    /** @var array<int, array{cost: Money, total: Money}> order id => what the order cost and sold for */
+    public array $orders = [];
+
+    /** @return list<PaidInstallment> */
+    private function paid(?DateTimeImmutable $from, ?DateTimeImmutable $to): array
+    {
+        $items = array_filter($this->items, static fn (OrderInstallment $i): bool => $i->status === InstallmentStatus::Paid
+            && $i->payDate !== null && ($from === null || $i->payDate >= $from) && ($to === null || $i->payDate <= $to));
+        usort($items, static fn (OrderInstallment $a, OrderInstallment $b): int => [$b->payDate, $b->orderId, $a->installmentNumber] <=> [$a->payDate, $a->orderId, $b->installmentNumber]);
+        return array_map(fn (OrderInstallment $i): PaidInstallment => new PaidInstallment($i, $this->orders[$i->orderId]['cost'] ?? new Money(0), $this->orders[$i->orderId]['total'] ?? new Money(0)), array_values($items));
+    }
+
+    public function listPaid(ListParams $params, ?DateTimeImmutable $from, ?DateTimeImmutable $to): ListResult
+    {
+        $all = $this->paid($from, $to);
+        return new ListResult(array_slice($all, $params->offset, $params->limit), count($all));
+    }
+
+    public function allPaid(?DateTimeImmutable $from, ?DateTimeImmutable $to): array
+    {
+        return $this->paid($from, $to);
+    }
+
+    public function findByOrder(int $orderId): array
+    {
+        $items = array_values(array_filter($this->items, static fn (OrderInstallment $i): bool => $i->orderId === $orderId));
+        usort($items, static fn (OrderInstallment $a, OrderInstallment $b): int => $a->installmentNumber <=> $b->installmentNumber);
+        return $items;
+    }
+
+    public function updateAmount(int $id, Money $amount): void
+    {
+        $i = $this->items[$id];
+        $this->items[$id] = new OrderInstallment($i->id, $i->orderId, $i->installmentNumber, $i->dueDate, $amount, $i->createdAt, $i->status, $i->payDate, $i->customerId, $i->customerName, $i->installmentCount, $i->orderStatus);
     }
 
     public function updateStatus(int $id, InstallmentStatus $status, ?DateTimeImmutable $payDate): void

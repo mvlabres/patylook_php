@@ -31,13 +31,13 @@ final class GdOrderBannerRenderer implements OrderBannerRendererInterface
         }
     }
 
-    public function render(Order $order, Customer $customer, ?MainSeller $seller): string
+    public function render(Order $order, Customer $customer, ?MainSeller $seller, ?string $trackingUrl = null): string
     {
         $probe = imagecreatetruecolor(1, 1);
-        $height = max(self::MIN_HEIGHT, $this->layout($probe, 0, $order, $customer, $seller));
+        $height = max(self::MIN_HEIGHT, $this->layout($probe, 0, $order, $customer, $seller, $trackingUrl));
 
         $im = imagecreatetruecolor(self::WIDTH, $height);
-        $this->layout($im, $height, $order, $customer, $seller);
+        $this->layout($im, $height, $order, $customer, $seller, $trackingUrl);
 
         ob_start();
         imagepng($im, null, 6);
@@ -45,7 +45,7 @@ final class GdOrderBannerRenderer implements OrderBannerRendererInterface
     }
 
     /** Draws everything and returns the y where the content ends (bottom padding included). */
-    private function layout(GdImage $im, int $height, Order $o, Customer $c, ?MainSeller $s): int
+    private function layout(GdImage $im, int $height, Order $o, Customer $c, ?MainSeller $s, ?string $trackingUrl): int
     {
         imagealphablending($im, true);
         $text = imagecolorallocate($im, 241, 233, 220);
@@ -146,6 +146,17 @@ final class GdOrderBannerRenderer implements OrderBannerRendererInterface
         $this->textRight($im, $size, $x1 - 36, $y + 88 + (int) (($size - 28) / 4), $goldLight, 'Bold', $total);
         $y += 150 + 56;
 
+        // PIX key (credit orders only), as plain text: the customer copies it.
+        $pixKey = $s === null ? '' : trim($s->pixKey);
+        if ($o->isCredit() && $pixKey !== '') {
+            $y = $this->pixSection($im, $y, $pixKey, $gold, $muted, $text, $cardFill, $cardBorder, $cw);
+        }
+
+        // The page where the customer follows the installments (credit orders only).
+        if ($o->isCredit() && $trackingUrl !== null) {
+            $y = $this->trackingSection($im, $y, $trackingUrl, $gold, $muted, $goldLight, $cardFill, $cardBorder, $cw);
+        }
+
         // Footer: who is the contact for this sale.
         $this->rule($im, $y, $cardBorder);
         $y += 14;
@@ -160,6 +171,54 @@ final class GdOrderBannerRenderer implements OrderBannerRendererInterface
             $this->textRight($im, 24, (int) (($x0 + $x1 + $this->width(24, 'Regular', 'VL Store · Valentina Labres')) / 2), $y, $muted, 'Regular', 'VL Store · Valentina Labres');
         }
         return $y + 56;
+    }
+
+    /** "Chave PIX para pagamento": the key as text, no QR Code. Returns the y where the next block starts. */
+    private function pixSection(GdImage $im, int $y, string $key, int $gold, int $muted, int $text, int $cardFill, int $cardBorder, int $cw): int
+    {
+        $x0 = self::MARGIN;
+        $x1 = self::WIDTH - self::MARGIN;
+        $y = $this->sectionTitle($im, $y, 'Chave PIX para pagamento', null, $gold, $muted, $cw);
+        $keySize = $this->fitSize($key, 30, 20, 'SemiBold', $cw - 64);
+        $keyLines = $this->wrap($key, $keySize, 'SemiBold', $cw - 64);
+        $hintLines = $this->wrap('Copie a chave PIX acima para realizar o pagamento.', 22, 'Medium', $cw - 64);
+        $cardH = 26 + count($keyLines) * 42 + 16 + count($hintLines) * 32 + 26;
+        $this->card($im, $x0, $y, $x1, $y + $cardH, 22, $cardFill, $cardBorder);
+        $ty = $y + 26;
+        foreach ($keyLines as $line) {
+            $ty += 42;
+            $this->text($im, $keySize, $x0 + 32, $ty, $text, 'SemiBold', $line);
+        }
+        $ty += 16;
+        foreach ($hintLines as $line) {
+            $ty += 32;
+            $this->text($im, 22, $x0 + 32, $ty, $muted, 'Medium', $line);
+        }
+        return $y + $cardH + 48;
+    }
+
+    /** "Acompanhe a evolução das suas parcelas": the address of the customer's page. Returns the y where the next block starts. */
+    private function trackingSection(GdImage $im, int $y, string $url, int $gold, int $muted, int $goldLight, int $cardFill, int $cardBorder, int $cw): int
+    {
+        $x0 = self::MARGIN;
+        $x1 = self::WIDTH - self::MARGIN;
+        $y = $this->sectionTitle($im, $y, 'Acompanhe a evolução das suas parcelas', null, $gold, $muted, $cw);
+        $urlSize = $this->fitSize($url, 26, 18, 'SemiBold', $cw - 64);
+        $urlLines = $this->wrap($url, $urlSize, 'SemiBold', $cw - 64);
+        $hintLines = $this->wrap('Acesse o link para ver as parcelas e os pagamentos do seu pedido.', 22, 'Medium', $cw - 64);
+        $cardH = 26 + count($urlLines) * 40 + 16 + count($hintLines) * 32 + 26;
+        $this->card($im, $x0, $y, $x1, $y + $cardH, 22, $cardFill, $cardBorder);
+        $ty = $y + 26;
+        foreach ($urlLines as $line) {
+            $ty += 40;
+            $this->text($im, $urlSize, $x0 + 32, $ty, $goldLight, 'SemiBold', $line);
+        }
+        $ty += 16;
+        foreach ($hintLines as $line) {
+            $ty += 32;
+            $this->text($im, 22, $x0 + 32, $ty, $muted, 'Medium', $line);
+        }
+        return $y + $cardH + 48;
     }
 
     private function background(GdImage $im, int $height): void
@@ -207,6 +266,17 @@ final class GdOrderBannerRenderer implements OrderBannerRendererInterface
         foreach ([[$x1 + $r, $y1 + $r], [$x2 - $r, $y1 + $r], [$x1 + $r, $y2 - $r], [$x2 - $r, $y2 - $r]] as [$cx, $cy]) {
             imagefilledellipse($im, $cx, $cy, $r * 2, $r * 2, $color);
         }
+    }
+
+    /** The largest size from $max down to $min at which the text fits one line (the smallest when none does). */
+    private function fitSize(string $str, int $max, int $min, string $weight, int $maxWidth): int
+    {
+        for ($size = $max; $size > $min; $size -= 2) {
+            if ($this->width($size, $weight, $str) <= $maxWidth) {
+                return $size;
+            }
+        }
+        return $min;
     }
 
     private function font(string $weight): string

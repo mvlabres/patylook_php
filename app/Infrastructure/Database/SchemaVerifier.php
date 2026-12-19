@@ -45,6 +45,13 @@ final class SchemaVerifier
         }
         $n = (int) $this->db->scalar(
             'SELECT COUNT(*) FROM information_schema.COLUMNS '
+            . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'main_seller' AND COLUMN_NAME = 'pix_key'",
+        );
+        if ($n === 0) {
+            throw new SchemaException('a coluna main_seller.pix_key não existe; aplique migrations/012_add_pix_key_to_main_seller.sql');
+        }
+        $n = (int) $this->db->scalar(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS '
             . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product' AND COLUMN_NAME = 'brand_id'",
         );
         if ($n === 0) {
@@ -70,6 +77,13 @@ final class SchemaVerifier
         );
         if ($n === 0) {
             throw new SchemaException('a coluna orders.installments não existe; aplique migrations/005_add_order_installment.sql');
+        }
+        $n = (int) $this->db->scalar(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS '
+            . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'public_token'",
+        );
+        if ($n === 0) {
+            throw new SchemaException('a coluna orders.public_token não existe; aplique migrations/011_add_order_public_token.sql');
         }
         if (!$this->tableExists('order_installment')) {
             throw new SchemaException('tabela order_installment não encontrada; aplique migrations/008_create_order_installment_table.sql');

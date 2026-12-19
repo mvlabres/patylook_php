@@ -23,4 +23,20 @@ final readonly class OrderInstallment
         public OrderStatus $orderStatus = OrderStatus::Open,
     ) {
     }
+
+    /**
+     * The first earlier installment of the same order that is not paid yet, which keeps this one locked: an
+     * installment is only paid after the previous ones.
+     *
+     * @param list<OrderInstallment> $plan every installment of the order
+     */
+    public function firstPendingBefore(array $plan): ?self
+    {
+        foreach ($plan as $other) {
+            if ($other->installmentNumber < $this->installmentNumber && $other->status !== InstallmentStatus::Paid) {
+                return $other;
+            }
+        }
+        return null;
+    }
 }

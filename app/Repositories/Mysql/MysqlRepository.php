@@ -19,7 +19,18 @@ abstract class MysqlRepository
     /** Builds a LIKE "contains" pattern with the wildcards escaped. */
     protected static function likePattern(string $s): string
     {
-        return '%' . strtr($s, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']) . '%';
+        return '%' . self::escapeLike($s) . '%';
+    }
+
+    /** Builds a LIKE "starts with" pattern with the wildcards escaped. */
+    protected static function prefixPattern(string $s): string
+    {
+        return self::escapeLike($s) . '%';
+    }
+
+    private static function escapeLike(string $s): string
+    {
+        return strtr($s, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']);
     }
 
     /** A TIMESTAMP/DATETIME column (already in the session time zone) as a date-time; null for NULL. */

@@ -11,6 +11,11 @@ use Patylook\Models\Order;
 /** Draws the portrait order summary image that is sent to the customer. */
 interface OrderBannerRendererInterface
 {
-    /** @return string PNG file contents; nothing is written to disk */
-    public function render(Order $order, Customer $customer, ?MainSeller $seller): string;
+    /**
+     * Only credit orders get the seller's PIX key (as text, no QR Code) and the link that follows the
+     * installments, the latter when given.
+     *
+     * @return string PNG file contents; nothing is written to disk
+     */
+    public function render(Order $order, Customer $customer, ?MainSeller $seller, ?string $trackingUrl = null): string;
 }

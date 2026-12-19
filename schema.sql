@@ -222,7 +222,9 @@ CREATE TABLE IF NOT EXISTS `patylook`.`orders` (
   `total` DECIMAL(12,2) NOT NULL DEFAULT 0,
   `notes` TEXT NULL,
   `installments` INT NULL,
+  `public_token` CHAR(32) NULL,
   PRIMARY KEY (`id`),
+  UNIQUE INDEX `uk_orders_public_token` (`public_token`),
   INDEX `fk_order_user1_idx` (`user_id` ASC),
   INDEX `fk_order_customer1_idx` (`customer_id` ASC),
   INDEX `fk_order_payment_type1_idx` (`payment_type_id` ASC),
@@ -346,6 +348,7 @@ CREATE TABLE IF NOT EXISTS `patylook`.`main_seller` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `name` VARCHAR(100) NOT NULL,
   `whatsapp` VARCHAR(20) NOT NULL,
+  `pix_key` VARCHAR(77) NULL,
   `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`))
 ENGINE = InnoDB;

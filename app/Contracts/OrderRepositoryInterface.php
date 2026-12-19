@@ -38,4 +38,13 @@ interface OrderRepositoryInterface
 
     /** @return list<Order> */
     public function recent(int $limit, DateTimeImmutable $since, DateTimeImmutable $until): array;
+
+    /** The secret of the order's public page; null until one is assigned. */
+    public function publicToken(int $orderId): ?string;
+
+    /** Stores the token only when the order has none yet (never replaces an existing one). */
+    public function assignPublicToken(int $orderId, string $token): void;
+
+    /** The order whose public token is exactly $token. */
+    public function findIdByPublicToken(string $token): ?int;
 }

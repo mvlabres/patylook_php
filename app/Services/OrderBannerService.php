@@ -9,6 +9,7 @@ use Patylook\Contracts\MainSellerRepositoryInterface;
 use Patylook\Contracts\OrderBannerRendererInterface;
 use Patylook\Contracts\OrderBannerServiceInterface;
 use Patylook\Contracts\OrderRepositoryInterface;
+use Patylook\Contracts\PublicOrderServiceInterface;
 use Patylook\Dto\OrderShare;
 use Patylook\Exceptions\HttpException;
 use Patylook\Models\Order;
@@ -22,13 +23,15 @@ final class OrderBannerService implements OrderBannerServiceInterface
         private readonly CustomerRepositoryInterface $customers,
         private readonly MainSellerRepositoryInterface $sellers,
         private readonly OrderBannerRendererInterface $renderer,
+        private readonly PublicOrderServiceInterface $publicOrders,
     ) {
     }
 
-    public function png(int $orderId): string
+    public function png(int $orderId, string $baseUrl): string
     {
         $order = $this->completed($orderId);
-        return $this->renderer->render($order, $this->customers->findById($order->customerId), $this->sellers->find());
+        $trackingUrl = $order->isCredit() ? rtrim($baseUrl, '/') . '/pedido/' . $this->publicOrders->linkToken($order->id) : null;
+        return $this->renderer->render($order, $this->customers->findById($order->customerId), $this->sellers->find(), $trackingUrl);
     }
 
     public function share(int $orderId): OrderShare
